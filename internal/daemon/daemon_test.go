@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"crypto/tls"
 	"io"
 	"bytes"
 	"sync"
@@ -13,6 +14,8 @@ import (
 
 	"github.com/oorrwullie/fiere/internal/wire"
 	"github.com/oorrwullie/fiere/internal/forward"
+	"github.com/oorrwullie/fiere/internal/identity"
+	"github.com/oorrwullie/fiere/internal/transport"
 	"github.com/oorrwullie/fiere/internal/trust"
 )
 
@@ -163,6 +166,25 @@ func TestBilateralPairAndForgetOverRealSockets(t *testing.T) {
 		info, err := os.Lstat(reflected)
 		return err == nil && info.Mode()&os.ModeSocket != 0 && info.Mode().Perm() == 0660
 	})
+	// An unpaired machine proves possession of its own key but cannot CONNECT.
+	unknownState, err := identity.OpenState(filepath.Join(t.TempDir(), "unknown"))
+	if err != nil { t.Fatal(err) }
+	defer unknownState.Close()
+	unknown, err := unknownState.Load()
+	if err != nil { t.Fatal(err) }
+	unknownTLS, err := transport.Client(unknown, sb.Local)
+	if err != nil { t.Fatal(err) }
+	raw, err := net.DialTimeout("tcp", b.Listen, time.Second)
+	if err != nil { t.Fatal(err) }
+	external := tls.Client(raw, unknownTLS)
+	_ = external.SetDeadline(time.Now().Add(2*time.Second))
+	if err := external.Handshake(); err != nil { t.Fatal(err) }
+	if err := wire.Write(external, wire.Message{Type: "CONNECT", Endpoint: "echo.sock"}); err != nil { t.Fatal(err) }
+	var reply wire.Message
+	if err := wire.Read(external, &reply); err == nil {
+		t.Fatal("unpaired machine received CONNECT response")
+	}
+	external.Close()
 	var workers sync.WaitGroup
 	serverDone := make(chan error, 1)
 	go func() {
@@ -205,10 +227,43 @@ func TestBilateralPairAndForgetOverRealSockets(t *testing.T) {
 	if err := <-serverDone; err != nil { t.Fatal(err) }
 	if err := app.Close(); err != nil { t.Fatal(err) }
 	wait(t, func() bool { _, err := os.Lstat(reflected); return os.IsNotExist(err) })
+	app, err = net.ListenUnix("unix", &net.UnixAddr{Name: socket, Net: "unix"})
+	if err != nil { t.Fatal(err) }
+	defer app.Close()
+	if err := os.Chmod(socket, 0660); err != nil { t.Fatal(err) }
+	wait(t, func() bool { _, err := os.Lstat(reflected); return err == nil })
+	// Revocation must terminate a live application stream, not merely deny
+	// future sessions. Keep both ends open after a proven transfer.
+	client, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: reflected, Net: "unix"})
+	if err != nil { t.Fatal(err) }
+	defer client.Close()
+	_ = app.SetDeadline(time.Now().Add(3*time.Second))
+	server, err := app.AcceptUnix()
+	if err != nil { t.Fatal(err) }
+	defer server.Close()
+	_ = client.SetDeadline(time.Now().Add(3*time.Second))
+	_ = server.SetDeadline(time.Now().Add(3*time.Second))
+	if _, err := client.Write([]byte("active")); err != nil { t.Fatal(err) }
+	buf := make([]byte, 6)
+	if _, err := io.ReadFull(server, buf); err != nil || string(buf) != "active" {
+		t.Fatalf("active transfer: %q, %v", buf, err)
+	}
 	res, err = admin(b, Request{Action: "forget", Fingerprint: sa.Local})
 	if err != nil || res.Error != "" {
 		t.Fatalf("forget: %+v, %v", res, err)
 	}
+	if _, err := client.Read(buf); err == nil {
+		t.Fatal("revoked stream still open")
+	} else if nerr, ok := err.(net.Error); ok && nerr.Timeout() {
+		t.Fatal("revoked stream was not terminated promptly")
+	}
+	if _, err := server.Read(buf); err == nil {
+		t.Fatal("revoked application stream still open")
+	} else if nerr, ok := err.(net.Error); ok && nerr.Timeout() {
+		t.Fatal("application stream was not terminated promptly")
+	}
+	wait(t, func() bool { _, err := os.Lstat(reflected); return os.IsNotExist(err) })
+	if err := app.Close(); err != nil { t.Fatal(err) }
 	sb2, err = readStatus(b)
 	if err != nil || has(sb2, "trusted", sa.Local) {
 		t.Fatalf("revoked key still trusted: %+v, %v", sb2, err)

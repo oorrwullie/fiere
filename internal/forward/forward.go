@@ -58,8 +58,28 @@ func (m *Manager) Revoke(id string) {
 	defer m.mu.Unlock()
 	for conn, peer := range m.active {
 		if peer == id {
-			conn.Close()
+			closeNow(conn)
 		}
+	}
+}
+
+// CloseOffline also terminates streams when the authenticated control channel
+// disappears or storage becomes uncertain.
+func (m *Manager) CloseOffline() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for conn, id := range m.active {
+		if !m.control.Online(id) {
+			closeNow(conn)
+		}
+	}
+}
+
+func closeNow(conn net.Conn) {
+	if tlsConn, ok := conn.(*tls.Conn); ok {
+		_ = tlsConn.NetConn().Close()
+	} else {
+		_ = conn.Close()
 	}
 }
 
