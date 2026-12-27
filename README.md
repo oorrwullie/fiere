@@ -15,3 +15,24 @@ reflect them. No central registry, SDK, or extra runtime service.
 **Development status:** Initial implementation. Not ready for production.
 
 See the [founding architecture and roadmap](https://chatgpt.com/space/page_6b30e484d8c4819183ba7e92642549f4).
+
+## Development
+
+Requires Go 1.24+ on Linux. No external modules.
+
+```sh
+make check
+make build
+make build GOARCH=arm64
+make install DESTDIR=/tmp/fiere-stage
+```
+
+The current slice implements only the foreground daemon and persistent machine
+identity. For local development, run `build/fiered -state-dir ./state` (choose a
+private, daemon-owned directory with a trusted parent). It prints the public-key
+fingerprint and stops on SIGTERM or SIGINT. It does not listen on the network or
+publish sockets yet. Never copy the private key between machines. The default
+state directory must be owned by the dedicated service account; installation
+does not create accounts or start services. Identity certificate validity is ten
+years; expired or invalid identity material fails closed. Certificate recovery
+from a valid private key preserves the public-key fingerprint.
