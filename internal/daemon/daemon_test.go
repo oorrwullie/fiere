@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"errors"
 	"io"
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -501,5 +503,143 @@ func TestListenerBudgetRejectsOverflowAndRecovers(t *testing.T) {
 				t.Fatal("listener capacity did not recover")
 			}
 		}
+	}
+}
+
+func TestTrustWriteFailureStopsDaemon(t *testing.T) {
+	cfg := config(t, "gary")
+	state, err := identity.OpenState(cfg.StateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := trust.Load(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := trust.Peer{Fingerprint: strings.Repeat("a", 64), Name: "terry"}
+	if err := s.Add(p); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.Close(); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- Run(ctx, cfg) }()
+	wait(t, func() bool {
+		view, err := readStatus(cfg)
+		return err == nil && has(view, "trusted", p.Fingerprint)
+	})
+	file := filepath.Join(cfg.StateDir, "known_peers")
+	if err := os.Rename(file, file+".backup"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(file, 0700); err != nil {
+		t.Fatal(err)
+	}
+	// The administrative response may be interrupted by immediate shutdown,
+	// but the daemon must never report that the revocation succeeded.
+	if res, err := admin(cfg, Request{Action: "forget", Fingerprint: p.Fingerprint}); err == nil && res.Error == "" {
+		t.Fatal("revocation incorrectly reported success")
+	}
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "trust persistence failed") {
+			t.Fatalf("unexpected daemon outcome: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("daemon did not stop promptly after trust write failure")
+	}
+	if _, err := readStatus(cfg); err == nil {
+		t.Fatal("status socket remained reachable after fail-closed shutdown")
+	}
+}
+
+func TestThreeMachinesHaveIndependentBilateralLinks(t *testing.T) {
+	a, b, c := config(t, "gary"), config(t, "terry"), config(t, "third")
+	stopA := start(t, a)
+	start(t, b)
+	start(t, c)
+	local := func(cfg Config) string {
+		t.Helper()
+		s, err := readStatus(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s.Local
+	}
+	pair := func(from, to Config, fromID, toID string) {
+		t.Helper()
+		done := make(chan error, 1)
+		go func() {
+			res, err := admin(from, Request{Action: "pair", Fingerprint: toID, Address: to.Listen})
+			if err == nil && res.Error != "" {
+				err = errors.New(res.Error)
+			}
+			done <- err
+		}()
+		wait(t, func() bool {
+			s, err := readStatus(to)
+			return err == nil && has(s, "pending", fromID)
+		})
+		res, err := admin(to, Request{Action: "accept", Fingerprint: fromID})
+		if err != nil || res.Error != "" {
+			t.Fatalf("accept: %+v, %v", res, err)
+		}
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	aid, bid, cid := local(a), local(b), local(c)
+	pair(a, b, aid, bid)
+	pair(b, c, bid, cid)
+	wait(t, func() bool {
+		view, err := readStatus(b)
+		return err == nil && has(view, "online", aid) && has(view, "online", cid)
+	})
+	socket := filepath.Join(c.RuntimeDir, "local", "echo.sock")
+	app, err := net.ListenUnix("unix", &net.UnixAddr{Name: socket, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+	if err := os.Chmod(socket, 0660); err != nil {
+		t.Fatal(err)
+	}
+	dir := forward.PeerDir(trust.Peer{Fingerprint: cid, Name: c.Name})
+	reflected := filepath.Join(b.RuntimeDir, "peers", dir, "echo.sock")
+	wait(t, func() bool {
+		_, err := os.Stat(reflected)
+		return err == nil
+	})
+	view, err := readStatus(a)
+	if err != nil || has(view, "trusted", cid) {
+		t.Fatalf("trust leaked across the intermediate peer: %+v, %v", view, err)
+	}
+	if _, err := os.Stat(filepath.Join(a.RuntimeDir, "peers", dir)); !os.IsNotExist(err) {
+		t.Fatal("third machine was reflected transitively")
+	}
+	client, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: reflected, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	_ = app.SetDeadline(time.Now().Add(3 * time.Second))
+	server, err := app.AcceptUnix()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	_ = client.SetDeadline(time.Now().Add(3 * time.Second))
+	_ = server.SetDeadline(time.Now().Add(3 * time.Second))
+	// An unrelated peer's shutdown must not close this already live link.
+	stopA()
+	if _, err := client.Write([]byte("independent")); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, len("independent"))
+	if _, err := io.ReadFull(server, buf); err != nil || string(buf) != "independent" {
+		t.Fatalf("independent B-C link failed: %q, %v", buf, err)
 	}
 }
