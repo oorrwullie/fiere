@@ -79,7 +79,7 @@ func (m *Manager) Revoke(id string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if s := m.sessions[id]; s != nil {
-		s.conn.Close()
+		s.conn.NetConn().Close()
 		delete(m.sessions, id)
 		 m.changed()
 	}
@@ -253,7 +253,7 @@ func (m *Manager) Run(ctx context.Context) {
 		m.mu.Lock()
 		for id, s := range m.sessions {
 			if !m.store.Contains(id) {
-				s.conn.Close()
+				s.conn.NetConn().Close()
 				delete(m.sessions, id)
 		 m.changed()
 			}

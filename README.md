@@ -92,3 +92,7 @@ reflected listener. Application authentication remains the application's
 responsibility; trust is machine-level, not application-level. Physical
 commissioning, resource measurement, packaging and security acceptance remain
 outstanding.
+
+Forget also closes active application streams; a lost authenticated control
+channel closes its streams and withdraws its reflections. Reconnection
+rebuilds the snapshot rather than resurrecting interrupted application data.
