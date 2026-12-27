@@ -29,10 +29,11 @@ type Manager struct {
 	control *control.Manager
 	local   string
 	slots   chan struct{}
+	rescan  chan<- struct{}
 }
 
-func New(id identity.Identity, control *control.Manager, local string) *Manager {
-	return &Manager{id: id, control: control, local: local, slots: make(chan struct{}, MaxStreams)}
+func New(id identity.Identity, control *control.Manager, local string, rescan chan<- struct{}) *Manager {
+	return &Manager{id: id, control: control, local: local, slots: make(chan struct{}, MaxStreams), rescan: rescan}
 }
 
 // track binds the stream to a control-session lease and the parent lifetime.
@@ -102,7 +103,11 @@ func dialPinned(ctx context.Context, fd int, path string) (*net.UnixConn, error)
 		return nil, err
 	}
 	info, err := os.Lstat(path)
-	if err != nil || info.Mode()&os.ModeSocket == 0 {
+	if err != nil {
+		conn.Close()
+		return nil, fmt.Errorf("endpoint withdrawn during connect: %w", err)
+	}
+	if info.Mode()&os.ModeSocket == 0 {
 		conn.Close()
 		return nil, errors.New("endpoint withdrawn during connect")
 	}
@@ -112,6 +117,19 @@ func dialPinned(ctx context.Context, fd int, path string) (*net.UnixConn, error)
 		return nil, errors.New("endpoint replaced during connect")
 	}
 	return conn.(*net.UnixConn), nil
+}
+
+// A disappeared endpoint prompts the same coalesced reconciliation as inotify.
+// Connection refusal or denied permissions are per-connection failures instead.
+func (m *Manager) connectLocal(ctx context.Context, endpoint string) (*net.UnixConn, error) {
+	conn, err := dialLocal(ctx, m.local, endpoint)
+	if errors.Is(err, os.ErrNotExist) {
+		select {
+		case m.rescan <- struct{}{}:
+		default:
+		}
+	}
+	return conn, err
 }
 
 // Incoming is dispatched after verified TLS. There is no forwarding until
@@ -130,7 +148,7 @@ func (m *Manager) Incoming(ctx context.Context, id string, remote *tls.Conn, msg
 		return errors.New("stream capacity exceeded or control lost")
 	}
 	defer release()
-	app, err := dialLocal(ctx, m.local, msg.Endpoint)
+	app, err := m.connectLocal(ctx, msg.Endpoint)
 	if err != nil {
 		return err
 	}

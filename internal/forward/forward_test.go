@@ -2,6 +2,7 @@ package forward
 
 import (
 	"context"
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
@@ -131,5 +132,23 @@ func TestStreamBudgetRecoversAndLeaseCancellationCloses(t *testing.T) {
 		t.Fatal("lease cancellation left stream open")
 	} else if ne, ok := err.(net.Error); ok && ne.Timeout() {
 		t.Fatal("lease cancellation did not close stream")
+	}
+}
+
+func TestMissingEndpointRequestsCoalescedReconciliation(t *testing.T) {
+	events := make(chan struct{}, 1)
+	m := &Manager{local: t.TempDir(), rescan: events}
+	for range 2 {
+		if _, err := m.connectLocal(context.Background(), "missing.sock"); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("missing endpoint: %v", err)
+		}
+	}
+	select {
+	case <-events:
+	default:
+		t.Fatal("missing endpoint did not request reconciliation")
+	}
+	if len(events) != 0 {
+		t.Fatal("reconciliation requests were not coalesced")
 	}
 }
