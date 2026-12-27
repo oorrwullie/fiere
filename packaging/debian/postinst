@@ -1,0 +1,27 @@
+#!/bin/sh
+set -eu
+if [ "$1" = configure ]; then
+    if ! getent group fiere >/dev/null; then
+        addgroup --system fiere
+    fi
+    if ! getent passwd fiere >/dev/null; then
+        adduser --system --ingroup fiere --home /nonexistent --no-create-home --shell /usr/sbin/nologin fiere
+    fi
+    uid=$(id -u fiere)
+    gid=$(getent group fiere | cut -d: -f3)
+    if [ "$uid" = 0 ] || [ "$gid" = 0 ] || [ "$(id -g fiere)" != "$gid" ]; then
+        echo 'fiere requires a dedicated unprivileged service account and primary group' >&2
+        exit 1
+    fi
+    if [ -e /var/lib/fiere ] || [ -L /var/lib/fiere ]; then
+        if [ -L /var/lib/fiere ] || [ ! -d /var/lib/fiere ] ||
+           [ "$(stat -c '%u:%g:%a' /var/lib/fiere)" != "$uid:$gid:700" ]; then
+            echo 'Unsafe /var/lib/fiere ownership or mode; inspect before repairing' >&2
+            exit 1
+        fi
+    else
+        install -d -m 0700 -o fiere -g fiere /var/lib/fiere
+    fi
+fi
+# Installing, upgrading and removing this package never starts a service,
+# removes the account, or deletes identity/trust.

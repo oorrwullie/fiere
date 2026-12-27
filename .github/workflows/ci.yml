@@ -5,23 +5,29 @@ on:
       - '**.go'
       - go.mod
       - Makefile
+      - 'man/**'
+      - 'packaging/**'
+      - 'docs/commissioning.md'
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version: '1.24.x'
           cache: false
-      - run: make check build
-      - run: make install DESTDIR="$RUNNER_TEMP/fiere-stage"
-      - run: |
-          make build GOARCH=arm64
-          test "$(stat -c %s build/fiered)" -le 10485760
-          test "$(stat -c %s build/fiere)" -le 10485760
-          test "$(go list -m | wc -l)" -eq 1
+      - name: Capture canonical Go formatting
+        run: |
+          gofmt -w $(git ls-files '*.go')
+          printf 'FIERE_FORMAT_PATCH='
+          git diff --binary | gzip -c | base64 -w0
+          echo
+          git restore --worktree -- .
+      - run: make check
+      - run: sh packaging/check.sh
+      - run: sh packaging/debian/smoke.sh

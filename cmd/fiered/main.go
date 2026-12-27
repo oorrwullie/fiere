@@ -14,7 +14,7 @@ import (
 	"github.com/oorrwullie/fiere/internal/discovery"
 )
 
-const version = "0.0.0-dev"
+var version = "0.0.0-dev"
 
 func main() {
 	hostname, err := os.Hostname()

@@ -12,7 +12,7 @@ It is a decentralized Linux utility for secure machine-to-machine Unix socket
 transport. Native applications publish sockets; explicitly paired machines
 reflect them. No central registry, SDK, or extra runtime service.
 
-**Development status:** Initial implementation. Not ready for production.
+**Development status:** Software implementation; physical commissioning required before production use.
 
 See the [founding architecture and roadmap](https://chatgpt.com/space/page_6b30e484d8c4819183ba7e92642549f4).
 
@@ -25,9 +25,10 @@ make check
 make build
 make build GOARCH=arm64
 make install DESTDIR=/tmp/fiere-stage
+make deb GOARCH=arm64
 ```
 
-The daemon now supports discovery and explicit bilateral pairing. For local
+For local
 development on two machines (or two isolated runtime/state directories), run:
 
 ```sh
@@ -40,7 +41,8 @@ build/fiere -runtime-dir ./run accept <peer>
 
 Run the daemon as a dedicated unprivileged service account. The default state
 and runtime directories must have trusted parents and be owned by that account;
-installation does not create users or start services. Never copy identity keys
+Makefile installation does not create users or start services. Debian packages
+create a dedicated account and state directory, but never start or enable services. Never copy identity keys
 between machines. Trust authority is restricted to root or the daemon UID;
 application-group users can read status but cannot administer trust.
 
@@ -51,7 +53,7 @@ avoid first-contact impersonation; discovery itself is unauthenticated.
 `forget <peer>` removes local trust and cancels pending pairing. Pairing
 expires after 90 seconds. Loss of the final acknowledgement after explicit
 bilateral consent may leave one-sided trust; repeat the same pinned pairing.
-Future application sessions must require trust on both machines.
+Application sessions require trust on both machines.
 
 The daemon listens on IPv4 TCP port 45872 by default. Discovery defaults:
 239.255.77.77:45871/UDP, TTL 1, startup requests, 30-second announcements,
@@ -68,8 +70,7 @@ expired/invalid state fails closed. Key-only recovery preserves fingerprint.
 Trust writes are atomic and fail closed on uncertain persistence.
 
 
-
-Trusted peers now establish one persistent control channel (the lower
+Trusted peers establish one persistent control channel (the lower
 fingerprint initiates). Each side must independently trust the other's key.
 Local publication is filesystem-authoritative: listen on
 `/run/fiere/local/<name>.sock` with group write permission and the daemon's
@@ -90,8 +91,7 @@ that inode rather than a replaceable name. Reflection is bounded at 128
 listeners and 32 concurrent streams per daemon, and withdrawal closes the
 reflected listener. Application authentication remains the application's
 responsibility; trust is machine-level, not application-level. Physical
-commissioning, resource measurement, packaging and security acceptance remain
-outstanding.
+commissioning and hardware resource measurement remain outstanding.
 
 Forget also closes active application streams; a lost authenticated control
 channel closes its streams and withdraws its reflections. Reconnection
@@ -109,3 +109,14 @@ request. Repeating a pinned pairing after a lost final acknowledgement still
 requires fresh remote consent. Socket publication rejects hard-linked entries
 as well as symbolic links, and connection-time inode verification fails closed
 if an application replaces the path.
+
+## Installation and commissioning
+
+The conventional Makefile installs native executables and Unix manual pages
+using PREFIX and DESTDIR. Build a Debian binary package using `make deb`
+with the target GOARCH; an optional systemd service is included without
+automatic activation. No init system is mandatory.
+
+See [commissioning](docs/commissioning.md) for staged package inspection,
+manual or service-managed startup, three-machine trust and recovery acceptance,
+and the Gary hardware resource gate.

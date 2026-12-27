@@ -1,0 +1,93 @@
+.TH FIERED 8 "December 2026" "Fiere" "System Administration"
+.SH NAME
+fiered \- decentralized encrypted Unix socket transport daemon
+.SH SYNOPSIS
+.B fiered
+.RB [ \-state-dir
+.IR directory ]
+.RB [ \-runtime-dir
+.IR directory ]
+.RB [ \-name
+.IR label ]
+.RB [ \-listen
+.IR IPv4:port ]
+.RB [ \-interface
+.IR device ]
+.RB [ \-discovery-port
+.IR port ]
+.br
+.B fiered \-version
+.SH DESCRIPTION
+.B fiered
+runs in the foreground as a dedicated unprivileged Linux account.
+It discovers machines via IPv4 UDP multicast and establishes mutually
+authenticated TLS 1.3 TCP connections using persistent Ed25519 identities.
+Only explicitly paired peers exchange endpoint inventories.
+Each application connection uses an independent TLS connection; raw bytes
+are streamed without application interpretation.
+No central service or specific init system is required.
+Linux procfs must be mounted at
+.IR /proc .
+.SH OPTIONS
+.TP
+.BI \-state-dir " directory"
+Private persistent state (default
+.IR /var/lib/fiere ).
+.TP
+.BI \-runtime-dir " directory"
+Daemon-owned runtime directory (default
+.IR /run/fiere ).
+.TP
+.BI \-name " label"
+Machine label (default hostname).
+.TP
+.BI \-listen " IPv4:port"
+IPv4 TCP listener (default
+.IR 0.0.0.0:45872 ).
+.TP
+.BI \-interface " device"
+Restrict discovery to one IPv4 interface. Otherwise use eligible interfaces.
+.TP
+.BI \-discovery-port " port"
+Multicast UDP port (default 45871; zero disables discovery).
+The group is 239.255.77.77 with TTL 1.
+.TP
+.B \-version
+Print the installed version and exit.
+.SH FILES
+.TP
+.I /var/lib/fiere
+Daemon-owned mode 0700 directory containing identity and known peers.
+Never copy a private identity to a second machine.
+.TP
+.I /run/fiere
+Daemon-owned mode 0750 runtime directory.
+.TP
+.I /run/fiere/local
+Application-owned socket entries in a sticky, setgid directory.
+Bind a short name ending in .sock, with the Fiere group and group write
+permission. Symbolic links and hard-linked entries are not published.
+.TP
+.I /run/fiere/peers
+Daemon-owned reflected Unix sockets, grouped by peer label and fingerprint
+prefix. They disappear on withdrawal, disconnection or revocation.
+.SH SECURITY
+Discovery is unauthenticated and does not establish trust.
+Independently verify fingerprints before pairing using
+.BR fiere (1).
+Application credentials and authorization remain the application's
+responsibility. Membership in the Fiere group grants local application access.
+A local-network firewall should restrict the TCP listener to intended peers;
+multicast scope alone does not restrict TCP access.
+The daemon rejects unsafe state, directories and pathname substitution.
+It bounds connection, pairing, endpoint and frame counts and closes streams
+on loss of their authenticated control session.
+.SH SIGNALS
+SIGTERM and SIGINT initiate graceful shutdown; applications retain ownership
+of their published sockets.
+.SH EXIT STATUS
+Zero on normal shutdown, nonzero on startup or runtime failure.
+.SH SEE ALSO
+.BR fiere (1),
+.BR unix (7),
+.BR tcp (7)

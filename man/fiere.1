@@ -1,0 +1,90 @@
+.TH FIERE 1 "December 2026" "Fiere" "User Commands"
+.SH NAME
+fiere \- inspect and administer Fiere machine trust
+.SH SYNOPSIS
+.B fiere
+.RB [ \-runtime-dir
+.IR directory ]
+.B peers
+.br
+.B fiere
+.RB [ \-runtime-dir
+.IR directory ]
+.B pair
+.I peer
+.br
+.B fiere
+.RB [ \-runtime-dir
+.IR directory ]
+.B accept
+.I peer
+.br
+.B fiere
+.RB [ \-runtime-dir
+.IR directory ]
+.B forget
+.I peer
+.br
+.B fiere \-version
+.SH DESCRIPTION
+.B fiere
+communicates with the local
+.BR fiered (8)
+over Unix domain sockets.
+It does not contact remote machines directly.
+.SH COMMANDS
+.TP
+.B peers
+Display the local fingerprint and discovered, pending, trusted and online
+peers. A discovered label or address is not an authenticated identity.
+.TP
+.BI pair " peer"
+Request pairing with a discovered peer, waiting for remote consent.
+Alternatively specify the full fingerprint followed by
+.B @
+and the IPv4 address and TCP port.
+Verify the full fingerprint through an independent trusted channel first.
+.TP
+.BI accept " peer"
+Explicitly consent to a pending request after independently verifying its
+fingerprint. Consent is not confirmation that the remote machine has saved
+trust. Check
+.B peers
+on both machines.
+.TP
+.BI forget " peer"
+Remove local trust and cancel pending requests. Existing control and
+application connections to that peer are closed; future access requires
+pairing again.
+.PP
+A peer is identified by its complete SHA-256 fingerprint or an unambiguous
+label. Label selection requires typing
+.B yes
+after displaying the fingerprint. Pairing expires after 90 seconds.
+If the final acknowledgement is lost, repeat the same pinned pairing with
+fresh consent on both machines.
+.SH OPTIONS
+.TP
+.BI \-runtime-dir " directory"
+Use the specified daemon runtime directory (default
+.IR /run/fiere ).
+.TP
+.B \-version
+Print the installed version.
+.SH FILES
+.TP
+.I /run/fiere/status.sock
+Status socket accessible to the Fiere service group.
+.TP
+.I /run/fiere/control.sock
+Administrative socket accessible only to root or the daemon account.
+.SH SECURITY
+Pair only independently authenticated fingerprints.
+Trust is bilateral and not transitive.
+Group membership grants application socket access, not trust administration.
+Applications must still authenticate and authorize their own clients.
+.SH EXIT STATUS
+Zero on success, nonzero on error or invalid arguments.
+.SH SEE ALSO
+.BR fiered (8),
+.BR unix (7)
