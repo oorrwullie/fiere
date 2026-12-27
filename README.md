@@ -68,7 +68,7 @@ Fiere (feer, rhymes with deer) — **Fiere Interconnects Encrypted Remote Endpoi
 
 ## Meet Mungo the Marten
 
-<img src="docs/images/mungo.png.png" alt="Mungo the Marten, Fiere's mascot" width="220" />
+<img src="docs/images/mungo.png" alt="Mungo the Marten, Fiere's mascot" width="220" />
 
 Fiere's wee mascot. Curious, nimble, resourceful and fiercely independent.
 
