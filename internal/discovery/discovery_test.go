@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/netip"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -93,5 +94,50 @@ func TestStartupRequestAndReply(t *testing.T) {
 		if err := <-errs; err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// Linux socket options are part of the network boundary, not just config.
+func TestMulticastSocketScope(t *testing.T) {
+	iface, err := net.InterfaceByName("lo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := Listen(iface, Port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	raw, err := conn.SyscallConn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ttl int
+	var sockErr error
+	if err := raw.Control(func(fd uintptr) {
+		ttl, sockErr = syscall.GetsockoptInt(int(fd), syscall.IPPROTO_IP, syscall.IP_MULTICAST_TTL)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if sockErr != nil || ttl != 1 {
+		t.Fatalf("multicast TTL = %d, error = %v", ttl, sockErr)
+	}
+	if err := conn.SetDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	data, err := packet(strings.Repeat("a", 64)).Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.WriteToUDPAddrPort(data, netip.AddrPortFrom(netip.MustParseAddr(Group), Port)); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, MaxPacket+1)
+	n, _, err := conn.ReadFromUDPAddrPort(buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Decode(buf[:n]); err != nil {
+		t.Fatal(err)
 	}
 }
