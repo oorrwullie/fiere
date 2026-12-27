@@ -67,7 +67,8 @@ TLS handshakes have a five-second deadline; at most 32 remote connections and
 16 pending pairs, with bounded 512-byte discovery packets and 64 KiB control
 frames. Identity certificates are self-signed Ed25519 and valid for ten years;
 expired/invalid state fails closed. Key-only recovery preserves fingerprint.
-Trust writes are atomic and fail closed on uncertain persistence.
+Trust writes are atomic. An uncertain persistence failure stops the daemon
+and closes all sessions; inspect the durable trust state before restarting.
 
 
 Trusted peers establish one persistent control channel (the lower

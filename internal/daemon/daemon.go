@@ -261,6 +261,8 @@ func Run(ctx context.Context, cfg Config) error {
 		return nil
 	case err := <-errs:
 		return err
+	case <-store.Failed():
+		return errors.New("trust persistence failed; inspect known_peers before restarting")
 	}
 }
 

@@ -132,7 +132,8 @@ func Reflect(ctx context.Context, root string, channels *control.Manager, store 
 		desired := make(map[string]target)
 		owners := make(map[string]string)
 		collisions := make(map[string]bool)
-		for _, p := range store.Snapshot() {
+		trusted := store.Snapshot()
+		for _, p := range trusted {
 			if _, ok := remote[p.Fingerprint]; !ok {
 				continue
 			}
@@ -142,7 +143,7 @@ func Reflect(ctx context.Context, root string, channels *control.Manager, store 
 			}
 			owners[dir] = p.Fingerprint
 		}
-		for _, p := range store.Snapshot() {
+		for _, p := range trusted {
 			dir := PeerDir(p)
 			if collisions[dir] {
 				continue

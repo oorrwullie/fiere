@@ -32,12 +32,12 @@ type Store struct {
 	mu     sync.RWMutex
 	state  *identity.State
 	peers  map[string]Peer
-	failed bool
+	failed chan struct{}
 }
 
 // Load fails closed on unreadable or invalid trust data.
 func Load(state *identity.State) (*Store, error) {
-	s := &Store{state: state, peers: make(map[string]Peer)}
+	s := &Store{state: state, peers: make(map[string]Peer), failed: make(chan struct{})}
 	data, err := state.ReadKnownPeers()
 	if errors.Is(err, os.ErrNotExist) {
 		return s, nil
@@ -78,17 +78,30 @@ func valid(p Peer) bool {
 	return err == nil && addr.Addr().Is4() && addr.Port() != 0 && !addr.Addr().IsUnspecified() && !addr.Addr().IsMulticast()
 }
 
+// Failed closes on the first uncertain persistence error. The daemon must
+// stop, so every active authorization is withdrawn rather than awaiting a scan.
+func (s *Store) Failed() <-chan struct{} { return s.failed }
+
+func (s *Store) unavailable() bool {
+	select {
+	case <-s.failed:
+		return true
+	default:
+		return false
+	}
+}
+
 func (s *Store) Contains(fingerprint string) bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	_, exists := s.peers[fingerprint]
-	return !s.failed && exists
+	return !s.unavailable() && exists
 }
 
 func (s *Store) Snapshot() []Peer {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if s.failed {
+	if s.unavailable() {
 		return nil
 	}
 	return snapshot(s.peers)
@@ -111,7 +124,7 @@ func (s *Store) Add(p Peer) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.failed {
+	if s.unavailable() {
 		return errors.New("trust store unavailable; restart required")
 	}
 	if old, ok := s.peers[p.Fingerprint]; ok {
@@ -129,7 +142,7 @@ func (s *Store) Add(p Peer) error {
 func (s *Store) Forget(fingerprint string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.failed {
+	if s.unavailable() {
 		return errors.New("trust store unavailable; restart required")
 	}
 	if _, exists := s.peers[fingerprint]; !exists {
@@ -156,7 +169,7 @@ func (s *Store) save(next map[string]Peer) error {
 	if err := s.state.WriteKnownPeers(data); err != nil {
 		// Rename may have succeeded before a directory-sync error. No
 		// authorization may rely on uncertain in-memory/disk agreement.
-		s.failed = true
+		close(s.failed)
 		return err
 	}
 	s.peers = next

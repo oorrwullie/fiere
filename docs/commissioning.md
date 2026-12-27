@@ -99,6 +99,10 @@ For certificate-only corruption/expiry, stop the daemon and back up its
 private state before operator-directed restoration. A missing certificate
 can regenerate from its existing valid key without changing its fingerprint.
 Do not restore an older trust file casually: it may reauthorize revoked peers.
+If the daemon reports a trust persistence failure, it stops and withdraws
+all authorizations. Before restarting, inspect known_peers, fix the storage
+failure, and reconcile the failed administrative intent against durable state;
+never treat an interrupted or failed revocation as successfully persisted.
 
 ## 4. Exercise the actual Unix socket boundary
 
