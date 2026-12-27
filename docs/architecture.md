@@ -119,7 +119,7 @@ using PREFIX and DESTDIR. Build a Debian binary package using `make deb`
 with the target GOARCH; an optional systemd service is included without
 automatic activation. No init system is mandatory.
 
-See [commissioning](docs/commissioning.md) for staged package inspection,
+See [commissioning](commissioning.md) for staged package inspection,
 manual or service-managed startup, three-machine trust and recovery acceptance,
 and the Gary hardware resource gate.
 
