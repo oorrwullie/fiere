@@ -102,8 +102,9 @@ func Scan(path string) ([]string, error) {
 }
 
 // Watch installs inotify before the initial scan, then reconciles on events
-// (including overflow) and every minute. It never deletes application sockets.
-func Watch(ctx context.Context, path string, update func([]string)) error {
+// (including overflow and explicit reconciliation requests) and every minute.
+// The event queue is shared with forwarding. It never deletes application sockets.
+func Watch(ctx context.Context, path string, events chan struct{}, update func([]string)) error {
 	fd, err := syscall.InotifyInit1(syscall.IN_CLOEXEC | syscall.IN_NONBLOCK)
 	if err != nil {
 		return err
@@ -116,7 +117,6 @@ func Watch(ctx context.Context, path string, update func([]string)) error {
 		return err
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	events := make(chan struct{}, 1)
 	readErr := make(chan error, 1)
 	done := make(chan struct{})
 	go func() {

@@ -22,10 +22,11 @@ func TestRealSocketPublicationAndWithdrawal(t *testing.T) {
 		t.Fatal(err)
 	}
 	updates := make(chan []string, 16)
+	events := make(chan struct{}, 1)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- Watch(ctx, path, func(names []string) { updates <- names })
+		done <- Watch(ctx, path, events, func(names []string) { updates <- names })
 	}()
 	defer func() {
 		cancel()
@@ -53,6 +54,9 @@ func TestRealSocketPublicationAndWithdrawal(t *testing.T) {
 			}
 		}
 	}
+	expect(nil)
+	// A forwarding failure can request a scan even without an inotify event.
+	events <- struct{}{}
 	expect(nil)
 	socket := filepath.Join(path, "service.sock")
 	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: socket, Net: "unix"})

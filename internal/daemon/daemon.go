@@ -109,7 +109,8 @@ func Run(ctx context.Context, cfg Config) error {
 	if err != nil {
 		return err
 	}
-	streams := forward.New(id, channels, local)
+	events := make(chan struct{}, 1)
+	streams := forward.New(id, channels, local, events)
 	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
 	defer func() {
@@ -130,7 +131,7 @@ func Run(ctx context.Context, cfg Config) error {
 	}()
 	go func() {
 		defer wg.Done()
-		if err := endpoints.Watch(ctx, local, channels.UpdateLocal); err != nil && ctx.Err() == nil {
+		if err := endpoints.Watch(ctx, local, events, channels.UpdateLocal); err != nil && ctx.Err() == nil {
 			errs <- err
 		}
 	}()

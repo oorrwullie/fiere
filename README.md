@@ -109,7 +109,8 @@ A cancelled or disconnected local pairing command abandons its pending remote
 request. Repeating a pinned pairing after a lost final acknowledgement still
 requires fresh remote consent. Socket publication rejects hard-linked entries
 as well as symbolic links, and connection-time inode verification fails closed
-if an application replaces the path.
+if an application replaces the path. A missing endpoint at connect time
+requests reconciliation through the same coalesced queue as inotify.
 
 ## Installation and commissioning
 

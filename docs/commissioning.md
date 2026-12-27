@@ -73,9 +73,8 @@ group membership. Never share the daemon UID with applications.
 
 ## 3. Verify explicit bilateral trust
 
-Use three independent physical Linux machines (Gary, Terry and a third
-machine). Record names, OS/arch, Fiere version and full local fingerprints
-from `sudo fiere peers` on each machine. Compare the entire 64-character
+Use three independent physical Linux machines (Gary, Terry and Reg).
+Record names, OS/arch, Fiere version and full local fingerprints from `sudo fiere peers` on each machine. Compare the entire 64-character
 fingerprint via a trusted independent channel, not via multicast or a label.
 On A and B respectively, run:
 
