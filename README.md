@@ -36,3 +36,11 @@ state directory must be owned by the dedicated service account; installation
 does not create accounts or start services. Identity certificate validity is ten
 years; expired or invalid identity material fails closed. Certificate recovery
 from a valid private key preserves the public-key fingerprint.
+
+The discovery and framing increment adds the internal, untrusted UDP inventory
+and bounded control framing. It deliberately does not advertise a TCP service
+before a TLS listener exists. The next increment will connect discovery to the
+daemon. Proposed IPv4 discovery defaults are group 239.255.77.77, UDP 45871,
+TTL 1, 30-second announcements and a 90-second lease; hardware multicast and
+port conflict validation remain outstanding. At most 128 locators are retained.
+Discovery packets are limited to 512 bytes; JSON control frames to 64 KiB.
