@@ -120,7 +120,7 @@ func (m *Manager) Handle(ctx context.Context, conn *tls.Conn, req wire.Message) 
 	if err != nil {
 		return err
 	}
-	if req.Type != "PAIR" || !peer.ValidName(req.Name) || req.Port == 0 || len(req.Endpoints) != 0 {
+	if req.Type != "PAIR" || !peer.ValidName(req.Name) || req.Port == 0 || req.Endpoint != "" || len(req.Endpoints) != 0 {
 		return errors.New("invalid PAIR request")
 	}
 	source := conn.RemoteAddr().(*net.TCPAddr).AddrPort().Addr().Unmap()
@@ -153,7 +153,7 @@ func (m *Manager) Handle(ctx context.Context, conn *tls.Conn, req wire.Message) 
 		defer close(readDone)
 		var confirm wire.Message
 		err := wire.Read(conn, &confirm)
-		if err == nil && (confirm.Type != "PAIR_CONFIRM" || confirm.Name != "" || confirm.Port != 0 || len(confirm.Endpoints) != 0) {
+		if err == nil && (confirm.Type != "PAIR_CONFIRM" || confirm.Name != "" || confirm.Port != 0 || confirm.Endpoint != "" || len(confirm.Endpoints) != 0) {
 			err = errors.New("invalid pairing confirmation")
 		}
 		received <- err
@@ -220,7 +220,7 @@ func (m *Manager) Pair(ctx context.Context, fingerprint string, address netip.Ad
 	if err := wire.Read(conn, &response); err != nil {
 		return err
 	}
-	if response.Type != "PAIR_WAIT" || !peer.ValidName(response.Name) || response.Port == 0 || len(response.Endpoints) != 0 {
+	if response.Type != "PAIR_WAIT" || !peer.ValidName(response.Name) || response.Port == 0 || response.Endpoint != "" || len(response.Endpoints) != 0 {
 		return errors.New("invalid pairing wait response")
 	}
 	name := response.Name
@@ -229,7 +229,7 @@ func (m *Manager) Pair(ctx context.Context, fingerprint string, address netip.Ad
 	if err := wire.Read(conn, &response); err != nil {
 		return err
 	}
-	if response.Type != "PAIR_ACCEPTED" || response.Name != "" || response.Port != 0 || len(response.Endpoints) != 0 {
+	if response.Type != "PAIR_ACCEPTED" || response.Name != "" || response.Port != 0 || response.Endpoint != "" || len(response.Endpoints) != 0 {
 		return errors.New("peer did not accept pairing")
 	}
 	if err := wire.Write(conn, wire.Message{Type: "PAIR_CONFIRM"}); err != nil {
@@ -239,7 +239,7 @@ func (m *Manager) Pair(ctx context.Context, fingerprint string, address netip.Ad
 	if err := wire.Read(conn, &response); err != nil {
 		return err
 	}
-	if response.Type != "PAIR_DONE" || response.Name != "" || response.Port != 0 || len(response.Endpoints) != 0 {
+	if response.Type != "PAIR_DONE" || response.Name != "" || response.Port != 0 || response.Endpoint != "" || len(response.Endpoints) != 0 {
 		return fmt.Errorf("peer did not complete pairing")
 	}
 	return m.commit(fingerprint, a, name, address)

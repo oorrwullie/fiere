@@ -36,11 +36,12 @@ type Manager struct {
 	local []string
 	sessions map[string]*session
 	dialing map[string]bool
+	changes chan struct{}
 }
 
 func New(id identity.Identity, store *trust.Store, inventory *discovery.Inventory) *Manager {
 	return &Manager{id: id, store: store, inventory: inventory,
-		sessions: make(map[string]*session), dialing: make(map[string]bool)}
+		sessions: make(map[string]*session), dialing: make(map[string]bool), changes: make(chan struct{}, 1)}
 }
 
 func (m *Manager) UpdateLocal(names []string) {
@@ -80,6 +81,7 @@ func (m *Manager) Revoke(id string) {
 	if s := m.sessions[id]; s != nil {
 		s.conn.Close()
 		delete(m.sessions, id)
+		 m.changed()
 	}
 }
 
@@ -91,6 +93,7 @@ func (m *Manager) register(id string, conn *tls.Conn) (*session, error) {
 	}
 	s := &session{conn: conn, updates: make(chan struct{}, 1)}
 	m.sessions[id] = s
+	m.changed()
 	return s, nil
 }
 
@@ -99,6 +102,7 @@ func (m *Manager) remove(id string, s *session) {
 	defer m.mu.Unlock()
 	if m.sessions[id] == s {
 		delete(m.sessions, id)
+		 m.changed()
 	}
 }
 
@@ -119,7 +123,7 @@ func (m *Manager) Accept(ctx context.Context, conn *tls.Conn, id string) error {
 }
 
 func validSnapshot(msg wire.Message) bool {
-	if msg.Type != "ENDPOINTS" || msg.Name != "" || msg.Port != 0 || len(msg.Endpoints) > endpoints.MaxEndpoints {
+	if msg.Type != "ENDPOINTS" || msg.Name != "" || msg.Port != 0 || msg.Endpoint != "" || len(msg.Endpoints) > endpoints.MaxEndpoints {
 		return false
 	}
 	for i, name := range msg.Endpoints {
@@ -167,7 +171,10 @@ func (m *Manager) exchange(ctx context.Context, id string, s *session) error {
 			m.mu.Unlock()
 			return errors.New("peer no longer trusted")
 		}
-		s.remote = msg.Endpoints
+		if !slices.Equal(s.remote, msg.Endpoints) {
+			s.remote = msg.Endpoints
+			m.changed()
+		}
 		m.mu.Unlock()
 	}
 }
@@ -194,7 +201,7 @@ func (m *Manager) dial(ctx context.Context, id string, address netip.AddrPort) {
 	}
 	var response wire.Message
 	if wire.Read(conn, &response) != nil || response.Type != "CONTROL_OK" ||
-		response.Name != "" || response.Port != 0 || len(response.Endpoints) != 0 {
+		response.Name != "" || response.Port != 0 || response.Endpoint != "" || len(response.Endpoints) != 0 {
 		return
 	}
 	s, err := m.register(id, conn)
@@ -248,6 +255,7 @@ func (m *Manager) Run(ctx context.Context) {
 			if !m.store.Contains(id) {
 				s.conn.Close()
 				delete(m.sessions, id)
+		 m.changed()
 			}
 		}
 		m.mu.Unlock()
@@ -263,4 +271,43 @@ func (m *Manager) Run(ctx context.Context) {
 			visit()
 		}
 	}
+}
+
+// Changed is coalesced notification that the authoritative remote snapshot changed.
+func (m *Manager) Changed() <-chan struct{} { return m.changes }
+
+func (m *Manager) changed() {
+	select {
+	case m.changes <- struct{}{}:
+	default:
+	}
+}
+
+func (m *Manager) Online(id string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.sessions[id] != nil && m.store.Contains(id)
+}
+
+// Target requires a live trusted control session and an advertised endpoint.
+// The selected address remains untrusted until the independent TLS pin check.
+func (m *Manager) Target(id, endpoint string) (netip.AddrPort, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := m.sessions[id]
+	if s == nil || !m.store.Contains(id) || !slices.Contains(s.remote, endpoint) {
+		return netip.AddrPort{}, false
+	}
+	for _, p := range m.inventory.Snapshot(time.Now()) {
+		if p.Fingerprint == id {
+			return p.Address, true
+		}
+	}
+	for _, p := range m.store.Snapshot() {
+		if p.Fingerprint == id {
+			addr, err := netip.ParseAddrPort(p.Address)
+			return addr, err == nil
+		}
+	}
+	return netip.AddrPort{}, false
 }

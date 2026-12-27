@@ -18,6 +18,7 @@ import (
 	"github.com/oorrwullie/fiere/internal/discovery"
 	"github.com/oorrwullie/fiere/internal/control"
 	"github.com/oorrwullie/fiere/internal/endpoints"
+	"github.com/oorrwullie/fiere/internal/forward"
 	"github.com/oorrwullie/fiere/internal/identity"
 	"github.com/oorrwullie/fiere/internal/pairing"
 	"github.com/oorrwullie/fiere/internal/peer"
@@ -103,14 +104,23 @@ func Run(ctx context.Context, cfg Config) error {
 	if err != nil {
 		return err
 	}
+	reflections, err := forward.PrepareReflections(cfg.RuntimeDir)
+	if err != nil {
+		return err
+	}
+	streams := forward.New(id, channels, local)
 	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
 	defer func() {
 		cancel()
 		wg.Wait()
 	}()
-	errs := make(chan error, 4)
-	wg.Add(2)
+	errs := make(chan error, 5)
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		if err := forward.Reflect(ctx, reflections, channels, store, streams); err != nil && ctx.Err() == nil { errs <- err }
+	}()
 	go func() {
 		defer wg.Done()
 		channels.Run(ctx)
@@ -151,8 +161,10 @@ func Run(ctx context.Context, cfg Config) error {
 		switch msg.Type {
 		case "PAIR":
 			_ = manager.Handle(ctx, conn, msg)
+		case "CONNECT":
+			_ = streams.Incoming(ctx, fingerprint, conn, msg)
 		case "CONTROL":
-			if msg.Name == "" && msg.Port == 0 && len(msg.Endpoints) == 0 {
+			if msg.Name == "" && msg.Port == 0 && msg.Endpoint == "" && len(msg.Endpoints) == 0 {
 				_ = channels.Accept(ctx, conn, fingerprint)
 			}
 		}
@@ -177,6 +189,7 @@ func Run(ctx context.Context, cfg Config) error {
 			case "forget":
 				err = manager.Forget(req.Fingerprint)
 				channels.Revoke(req.Fingerprint)
+				streams.Revoke(req.Fingerprint)
 			case "pair":
 				addr, parseErr := netip.ParseAddrPort(req.Address)
 				if parseErr != nil || !addr.Addr().Is4() || addr.Port() == 0 ||

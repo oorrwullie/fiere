@@ -67,7 +67,7 @@ frames. Identity certificates are self-signed Ed25519 and valid for ten years;
 expired/invalid state fails closed. Key-only recovery preserves fingerprint.
 Trust writes are atomic and fail closed on uncertain persistence.
 
-**Application sockets are not reflected or forwarded yet.**
+
 
 Trusted peers now establish one persistent control channel (the lower
 fingerprint initiates). Each side must independently trust the other's key.
@@ -80,4 +80,15 @@ and 256 directory entries; unsafe entries never publish. Up to 16 control
 sessions are allowed. Revocation closes a peer's control connection.
 Manual pairing retains its last explicitly paired locator as a fallback;
 discovery may supply a fresher locator, never a new key.
-Remote socket reflection and forwarding are not yet implemented.
+Remote endpoints are reflected at
+`/run/fiere/peers/<label>-<16 fingerprint hex>/<endpoint>.sock` (labels
+truncated to 20 bytes, collisions fail closed). A reflected listener accepts
+concurrent native streams, each backed by independent pinned TLS. Before
+forwarding, the destination must be currently published; Linux O_PATH with
+O_NOFOLLOW pins its Unix socket inode and /proc/self/fd is used to connect to
+that inode rather than a replaceable name. Reflection is bounded at 128
+listeners and 32 concurrent streams per daemon, and withdrawal closes the
+reflected listener. Application authentication remains the application's
+responsibility; trust is machine-level, not application-level. Physical
+commissioning, resource measurement, packaging and security acceptance remain
+outstanding.
