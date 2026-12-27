@@ -65,3 +65,7 @@ Fiere (feer, rhymes with deer) — **Fiere Interconnects Encrypted Remote Endpoi
 > — Robert Burns, *Auld Lang Syne*
 
 **The beauty is in its simplicity.**
+
+## License
+
+Fiere is licensed under the [Apache License 2.0](LICENSE).
