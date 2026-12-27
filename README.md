@@ -103,3 +103,9 @@ Discovery cannot redirect an established session. Linux TCP keepalive uses
 30 seconds idle, 10-second probes and three failed probes. Partial control
 frames must finish within five seconds; snapshots are coalesced at 100 ms and
 peers exceeding 32 snapshots per second are disconnected.
+
+A cancelled or disconnected local pairing command abandons its pending remote
+request. Repeating a pinned pairing after a lost final acknowledgement still
+requires fresh remote consent. Socket publication rejects hard-linked entries
+as well as symbolic links, and connection-time inode verification fails closed
+if an application replaces the path.

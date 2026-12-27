@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sync"
 	"syscall"
 	"time"
 
@@ -29,25 +28,25 @@ type Manager struct {
 	id identity.Identity
 	control *control.Manager
 	local string
-	mu sync.Mutex
-	active map[net.Conn]string
+	slots chan struct{}
 }
 
 func New(id identity.Identity, control *control.Manager, local string) *Manager {
-	return &Manager{id: id, control: control, local: local, active: make(map[net.Conn]string)}
+	return &Manager{id: id, control: control, local: local, slots: make(chan struct{}, MaxStreams)}
 }
 
 // track binds the stream to a control-session lease and the parent lifetime.
 // Cancellation closes the application/TLS endpoint even if a new session
 // for the same peer appears before reflection reconciliation runs.
-func (m *Manager) track(ctx context.Context, id string, conn net.Conn, lease context.Context) (context.Context, func(), bool) {
-	m.mu.Lock()
-	if len(m.active) >= MaxStreams || lease.Err() != nil {
-		m.mu.Unlock()
+func (m *Manager) track(ctx context.Context, conn net.Conn, lease context.Context) (context.Context, func(), bool) {
+	if lease.Err() != nil {
 		return nil, nil, false
 	}
-	m.active[conn] = id
-	m.mu.Unlock()
+	select {
+	case m.slots <- struct{}{}:
+	default:
+		return nil, nil, false
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	stopLease := context.AfterFunc(lease, cancel)
 	stopConn := context.AfterFunc(ctx, func() { closeNow(conn) })
@@ -55,24 +54,8 @@ func (m *Manager) track(ctx context.Context, id string, conn net.Conn, lease con
 		stopLease()
 		stopConn()
 		cancel()
-		m.untrack(conn)
+		<-m.slots
 	}, true
-}
-
-func (m *Manager) untrack(conn net.Conn) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	delete(m.active, conn)
-}
-
-func (m *Manager) Revoke(id string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for conn, peer := range m.active {
-		if peer == id {
-			closeNow(conn)
-		}
-	}
 }
 
 func closeNow(conn net.Conn) {
@@ -101,24 +84,30 @@ func dialLocal(ctx context.Context, dir, endpoint string) (*net.UnixConn, error)
 		return nil, err
 	}
 	defer syscall.Close(fd)
+	return dialPinned(ctx, fd, filepath.Join(dir, endpoint))
+}
+
+// The pinned descriptor, not the mutable application name, is the connect
+// target. The name is checked afterwards only to reject a stale publication.
+func dialPinned(ctx context.Context, fd int, path string) (*net.UnixConn, error) {
 	var st syscall.Stat_t
 	if err := syscall.Fstat(fd, &st); err != nil {
 		return nil, err
 	}
-	if st.Mode&syscall.S_IFMT != syscall.S_IFSOCK || st.Gid != uint32(os.Getegid()) || st.Mode&0020 == 0 {
+	if st.Mode&syscall.S_IFMT != syscall.S_IFSOCK || st.Gid != uint32(os.Getegid()) || st.Mode&0020 == 0 || st.Nlink != 1 {
 		return nil, errors.New("endpoint is not an eligible group socket")
 	}
 	conn, err := (&net.Dialer{Timeout: 5*time.Second}).DialContext(ctx, "unix", fmt.Sprintf("/proc/self/fd/%d", fd))
 	if err != nil {
 		return nil, err
 	}
-	info, err := os.Lstat(filepath.Join(dir, endpoint))
+	info, err := os.Lstat(path)
 	if err != nil || info.Mode()&os.ModeSocket == 0 {
 		conn.Close()
 		return nil, errors.New("endpoint withdrawn during connect")
 	}
 	current := info.Sys().(*syscall.Stat_t)
-	if current.Dev != st.Dev || current.Ino != st.Ino || current.Gid != st.Gid || current.Mode&0020 == 0 {
+	if current.Dev != st.Dev || current.Ino != st.Ino || current.Gid != st.Gid || current.Mode&0020 == 0 || current.Nlink != 1 {
 		conn.Close()
 		return nil, errors.New("endpoint replaced during connect")
 	}
@@ -136,7 +125,7 @@ func (m *Manager) Incoming(ctx context.Context, id string, remote *tls.Conn, msg
 	if !ok {
 		return errors.New("peer unavailable")
 	}
-	ctx, release, ok := m.track(ctx, id, remote, lease)
+	ctx, release, ok := m.track(ctx, remote, lease)
 	if !ok {
 		return errors.New("stream capacity exceeded or control lost")
 	}
@@ -161,7 +150,7 @@ func (m *Manager) Outgoing(ctx context.Context, id, endpoint string, app *net.Un
 	if !ok {
 		return errors.New("endpoint or peer unavailable")
 	}
-	ctx, release, ok := m.track(ctx, id, app, lease)
+	ctx, release, ok := m.track(ctx, app, lease)
 	if !ok {
 		return errors.New("stream capacity exceeded or control lost")
 	}
@@ -196,6 +185,9 @@ func (m *Manager) Outgoing(ctx context.Context, id, endpoint string, app *net.Un
 	}
 	if res.Type != "CONNECT_OK" || res.Name != "" || res.Port != 0 || res.Endpoint != "" || len(res.Endpoints) != 0 {
 		return errors.New("CONNECT rejected")
+	}
+	if ctx.Err() != nil || lease.Err() != nil {
+		return errors.New("control session ended during connect")
 	}
 	_ = remote.SetDeadline(time.Time{})
 	return bridge(ctx, app, remote)

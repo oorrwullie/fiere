@@ -48,7 +48,7 @@ func New(id identity.Identity, name string, port uint16, store *trust.Store) *Ma
 func (m *Manager) begin(ctx context.Context, fingerprint, name string, inbound bool) (*attempt, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if fingerprint == m.id.Fingerprint || !peer.ValidFingerprint(fingerprint) ||
+	if ctx.Err() != nil || fingerprint == m.id.Fingerprint || !peer.ValidFingerprint(fingerprint) ||
 		len(m.pending) >= MaxPending || m.pending[fingerprint] != nil {
 		return nil, errors.New("invalid peer, pairing already active, or pairing capacity reached")
 	}
@@ -134,7 +134,7 @@ func (m *Manager) Handle(ctx context.Context, conn *tls.Conn, req wire.Message) 
 	if err := conn.SetDeadline(deadline); err != nil {
 		return err
 	}
-	stop := context.AfterFunc(a.ctx, func() { conn.Close() })
+	stop := context.AfterFunc(a.ctx, func() { conn.NetConn().Close() })
 	defer stop()
 	if err := wire.Write(conn, wire.Message{Type: "PAIR_WAIT", Name: m.name, Port: m.port}); err != nil {
 		return err
@@ -201,7 +201,7 @@ func (m *Manager) Pair(ctx context.Context, fingerprint string, address netip.Ad
 	}
 	defer raw.Close()
 	conn := tls.Client(raw, cfg)
-	stop := context.AfterFunc(a.ctx, func() { conn.Close() })
+	stop := context.AfterFunc(a.ctx, func() { conn.NetConn().Close() })
 	defer stop()
 	hctx, cancel := context.WithTimeout(a.ctx, HandshakeTimeout)
 	err = conn.HandshakeContext(hctx)
