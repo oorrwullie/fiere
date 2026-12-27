@@ -21,13 +21,7 @@ jobs:
         with:
           go-version: '1.24.x'
           cache: false
-      - name: Capture canonical Go formatting
-        run: |
-          gofmt -w $(git ls-files '*.go')
-          printf 'FIERE_FORMAT_PATCH='
-          git diff --binary | gzip -c | base64 -w0
-          echo
-          git restore --worktree -- .
+      - run: test -z "$(gofmt -l .)"
       - run: make check
       - run: sh packaging/check.sh
       - run: sh packaging/debian/smoke.sh

@@ -16,8 +16,8 @@ import (
 
 const (
 	MaxEndpoints = 64
-	MaxName = 32
-	maxEntries = 256
+	MaxName      = 32
+	maxEntries   = 256
 )
 
 func ValidName(name string) bool {
@@ -71,7 +71,7 @@ func Scan(path string) ([]string, error) {
 	}
 	dir := os.NewFile(uintptr(fd), path)
 	defer dir.Close()
-	entries, err := dir.ReadDir(maxEntries+1)
+	entries, err := dir.ReadDir(maxEntries + 1)
 	if err != nil && err != io.EOF {
 		return nil, err
 	}
@@ -148,7 +148,7 @@ func Watch(ctx context.Context, path string, update func([]string)) error {
 		}
 	}
 	reconcile()
-	ticker := time.NewTicker(60*time.Second)
+	ticker := time.NewTicker(60 * time.Second)
 	defer ticker.Stop()
 	for {
 		select {

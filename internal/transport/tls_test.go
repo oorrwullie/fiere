@@ -34,7 +34,7 @@ func handshake(t *testing.T, server, client *tls.Config) (tls.ConnectionState, t
 	}
 	defer listener.Close()
 	type result struct {
-		cs tls.ConnectionState
+		cs  tls.ConnectionState
 		err error
 	}
 	done := make(chan result, 1)

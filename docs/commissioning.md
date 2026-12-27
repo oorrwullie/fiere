@@ -48,7 +48,9 @@ sudo systemctl status fiered
 
 Enable across boot only after the acceptance procedure succeeds:
 `sudo systemctl enable fiered`. The service preserves its runtime directory
-on stop so application-owned sockets are not removed.
+on stop so application-owned sockets are not removed. Automatic restart is
+intentionally not enabled: inspect failures, especially uncertain trust
+persistence, before explicitly restarting.
 
 On other Linux distributions, `make install PREFIX=/usr/local` installs the
 two programs and man pages only. Create a dedicated system user and primary

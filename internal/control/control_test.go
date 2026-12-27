@@ -43,12 +43,12 @@ func machine(t *testing.T) (identity.Identity, *trust.Store) {
 
 func eventually(t *testing.T, fn func() bool) {
 	t.Helper()
-	until := time.Now().Add(3*time.Second)
+	until := time.Now().Add(3 * time.Second)
 	for !fn() {
 		if time.Now().After(until) {
 			t.Fatal("control state did not converge")
 		}
-		time.Sleep(10*time.Millisecond)
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 
@@ -79,14 +79,22 @@ func TestTrustedControlSnapshotsAndRevocation(t *testing.T) {
 	go func() {
 		defer func() { done <- struct{}{} }()
 		raw, err := l.Accept()
-		if err != nil { return }
+		if err != nil {
+			return
+		}
 		defer raw.Close()
 		conn := tls.Server(raw, transport.Server(b))
-		if conn.HandshakeContext(ctx) != nil { return }
+		if conn.HandshakeContext(ctx) != nil {
+			return
+		}
 		var msg wire.Message
-		if wire.Read(conn, &msg) != nil || msg.Type != "CONTROL" { return }
+		if wire.Read(conn, &msg) != nil || msg.Type != "CONTROL" {
+			return
+		}
 		id, err := transport.Fingerprint(conn.ConnectionState())
-		if err != nil { return }
+		if err != nil {
+			return
+		}
 		_ = mb.Accept(ctx, conn, id, msg.Port)
 	}()
 	go func() {
@@ -136,32 +144,54 @@ func TestTrustedSnapshotFloodClosesSession(t *testing.T) {
 	}
 	mb := New(b, 45872, sb, discovery.NewInventory(b.Fingerprint))
 	l, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer l.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
 		raw, err := l.Accept()
-		if err != nil { done <- err; return }
+		if err != nil {
+			done <- err
+			return
+		}
 		defer raw.Close()
 		conn := tls.Server(raw, transport.Server(b))
-		if err := conn.HandshakeContext(ctx); err != nil { done <- err; return }
+		if err := conn.HandshakeContext(ctx); err != nil {
+			done <- err
+			return
+		}
 		var msg wire.Message
-		if err := wire.Read(conn, &msg); err != nil { done <- err; return }
+		if err := wire.Read(conn, &msg); err != nil {
+			done <- err
+			return
+		}
 		id, err := transport.Fingerprint(conn.ConnectionState())
-		if err != nil { done <- err; return }
+		if err != nil {
+			done <- err
+			return
+		}
 		done <- mb.Accept(ctx, conn, id, msg.Port)
 	}()
 	cfg, err := transport.Client(a, b.Fingerprint)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	raw, err := net.Dial("tcp", l.Addr().String())
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer raw.Close()
 	conn := tls.Client(raw, cfg)
-	_ = conn.SetDeadline(time.Now().Add(2*time.Second))
-	if err := conn.HandshakeContext(ctx); err != nil { t.Fatal(err) }
-	if err := wire.Write(conn, wire.Message{Type: "CONTROL", Port: 45872}); err != nil { t.Fatal(err) }
+	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+	if err := conn.HandshakeContext(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := wire.Write(conn, wire.Message{Type: "CONTROL", Port: 45872}); err != nil {
+		t.Fatal(err)
+	}
 	var reply wire.Message
 	if err := wire.Read(conn, &reply); err != nil || reply.Type != "CONTROL_OK" {
 		t.Fatalf("no control acknowledgement: %+v, %v", reply, err)
@@ -171,9 +201,13 @@ func TestTrustedSnapshotFloodClosesSession(t *testing.T) {
 		t.Fatalf("no initial snapshot: %+v, %v", reply, err)
 	}
 	lease, ok := mb.Lease(a.Fingerprint)
-	if !ok { t.Fatal("no online session") }
-	for range maxSnapshotsPerSecond+1 {
-		if err := wire.Write(conn, wire.Message{Type: "ENDPOINTS"}); err != nil { break }
+	if !ok {
+		t.Fatal("no online session")
+	}
+	for range maxSnapshotsPerSecond + 1 {
+		if err := wire.Write(conn, wire.Message{Type: "ENDPOINTS"}); err != nil {
+			break
+		}
 	}
 	select {
 	case err := <-done:

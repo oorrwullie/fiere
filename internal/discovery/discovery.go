@@ -16,20 +16,20 @@ import (
 )
 
 const (
-	Group = "239.255.77.77"
-	Port = 45871
+	Group     = "239.255.77.77"
+	Port      = 45871
 	MaxPacket = 512
-	MaxPeers = 128
-	Interval = 30 * time.Second
-	Lease = 3 * Interval
+	MaxPeers  = 128
+	Interval  = 30 * time.Second
+	Lease     = 3 * Interval
 )
 
 type Announcement struct {
-	Version int `json:"v"`
+	Version     int    `json:"v"`
 	Fingerprint string `json:"id"`
-	Name string `json:"name"`
-	Port uint16 `json:"port"`
-	Request bool `json:"request,omitempty"`
+	Name        string `json:"name"`
+	Port        uint16 `json:"port"`
+	Request     bool   `json:"request,omitempty"`
 }
 
 func (a Announcement) validate() error {
@@ -66,13 +66,13 @@ func Decode(packet []byte) (Announcement, error) {
 
 type Peer struct {
 	Fingerprint string
-	Name string
-	Address netip.AddrPort
-	LastSeen time.Time
+	Name        string
+	Address     netip.AddrPort
+	LastSeen    time.Time
 }
 
 type Inventory struct {
-	mu sync.Mutex
+	mu    sync.Mutex
 	local string
 	peers map[string]Peer
 }

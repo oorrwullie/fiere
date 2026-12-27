@@ -11,11 +11,16 @@ test -s "$stage/usr/local/share/man/man1/fiere.1"
 test -s "$stage/usr/local/share/man/man8/fiered.8"
 make uninstall DESTDIR="$stage"
 test -z "$(find "$stage" -type f -print -quit)"
-for arch in amd64 arm64; do
-    make deb GOARCH="$arch" VERSION="$version"
-    package="build/fiere_0.0.0~dev_${arch}.deb"
+for arch in amd64 arm64 386 arm; do
+    case "$arch" in
+        386) debarch=i386 ;;
+        arm) debarch=armhf ;;
+        *) debarch=$arch ;;
+    esac
+    make deb GOARCH="$arch" GOARM=7 VERSION="$version"
+    package="build/fiere_0.0.0~dev_${debarch}.deb"
     test "$(dpkg-deb -f "$package" Package)" = fiere
-    test "$(dpkg-deb -f "$package" Architecture)" = "$arch"
+    test "$(dpkg-deb -f "$package" Architecture)" = "$debarch"
     test "$(dpkg-deb -f "$package" Version)" = 0.0.0~dev
     dpkg-deb --contents "$package"
     extracted="$stage/$arch"

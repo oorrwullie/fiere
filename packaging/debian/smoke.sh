@@ -28,12 +28,12 @@ for i in $(seq 1 50); do
     sleep 0.1
 done
 grep '^Local fingerprint: [0-9a-f]\{64\}$' /tmp/fiere-smoke-status
-sudo -u nobody -g fiere /usr/bin/fiere peers
-if sudo -u nobody /usr/bin/fiere peers; then
+sudo runuser -u nobody -g fiere -- /usr/bin/fiere peers
+if sudo runuser -u nobody -- /usr/bin/fiere peers; then
     echo 'unrelated UID unexpectedly obtained status' >&2
     exit 1
 fi
-if sudo -u nobody -g fiere /usr/bin/fiere forget "$(printf '%064d' 1)"; then
+if sudo runuser -u nobody -g fiere -- /usr/bin/fiere forget "$(printf '%064d' 1)"; then
     echo 'application group unexpectedly administered trust' >&2
     exit 1
 fi
@@ -46,6 +46,13 @@ sudo kill -TERM "$(sudo cat "$pidfile")"
 wait "$wrapper"
 wrapper=
 sudo rm -f "$pidfile"
+identity=$(sudo sha256sum /var/lib/fiere/identity.key)
+sudo dpkg -i build/fiere_0.0.0~dev_amd64.deb
+test "$(sudo sha256sum /var/lib/fiere/identity.key)" = "$identity"
+if pgrep -x fiered; then
+    echo "package upgrade started a daemon" >&2
+    exit 1
+fi
 sudo dpkg -r fiere
 sudo test -s /var/lib/fiere/identity.key
 sudo test -s /var/lib/fiere/identity.crt

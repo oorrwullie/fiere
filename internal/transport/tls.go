@@ -41,9 +41,9 @@ func Fingerprint(cs tls.ConnectionState) (string, error) {
 
 func config(id identity.Identity) *tls.Config {
 	return &tls.Config{
-		Certificates: []tls.Certificate{id.Certificate},
-		MinVersion: tls.VersionTLS13,
-		MaxVersion: tls.VersionTLS13,
+		Certificates:           []tls.Certificate{id.Certificate},
+		MinVersion:             tls.VersionTLS13,
+		MaxVersion:             tls.VersionTLS13,
 		SessionTicketsDisabled: true,
 	}
 }

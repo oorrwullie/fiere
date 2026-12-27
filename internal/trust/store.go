@@ -19,19 +19,19 @@ const MaxPeers = 128
 
 type Peer struct {
 	Fingerprint string `json:"fingerprint"`
-	Name string `json:"name"`
-	Address string `json:"address,omitempty"`
+	Name        string `json:"name"`
+	Address     string `json:"address,omitempty"`
 }
 
 type file struct {
-	Version int `json:"version"`
-	Peers []Peer `json:"peers"`
+	Version int    `json:"version"`
+	Peers   []Peer `json:"peers"`
 }
 
 type Store struct {
-	mu sync.RWMutex
-	state *identity.State
-	peers map[string]Peer
+	mu     sync.RWMutex
+	state  *identity.State
+	peers  map[string]Peer
 	failed bool
 }
 

@@ -26,7 +26,7 @@ func status(runtime string) (daemon.Status, error) {
 		return result, err
 	}
 	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(5*time.Second))
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
 	err = wire.Read(conn, &result)
 	return result, err
 }
