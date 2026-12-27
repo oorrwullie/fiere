@@ -24,11 +24,6 @@ const (
 	MaxPending = 16
 )
 
-type message struct {
-	Type string `json:"type"`
-	Name string `json:"name,omitempty"`
-}
-
 type attempt struct {
 	name string
 	inbound bool
@@ -40,13 +35,14 @@ type attempt struct {
 type Manager struct {
 	id identity.Identity
 	name string
+	port uint16
 	store *trust.Store
 	mu sync.Mutex
 	pending map[string]*attempt
 }
 
-func New(id identity.Identity, name string, store *trust.Store) *Manager {
-	return &Manager{id: id, name: name, store: store, pending: make(map[string]*attempt)}
+func New(id identity.Identity, name string, port uint16, store *trust.Store) *Manager {
+	return &Manager{id: id, name: name, port: port, store: store, pending: make(map[string]*attempt)}
 }
 
 func (m *Manager) begin(ctx context.Context, fingerprint, name string, inbound bool) (*attempt, error) {
@@ -109,32 +105,26 @@ func (m *Manager) Forget(fingerprint string) error {
 	return m.store.Forget(fingerprint)
 }
 
-func (m *Manager) commit(fingerprint string, a *attempt, name string) error {
+func (m *Manager) commit(fingerprint string, a *attempt, name string, address netip.AddrPort) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.pending[fingerprint] != a || a.ctx.Err() != nil {
 		return errors.New("pairing no longer active")
 	}
-	return m.store.Add(trust.Peer{Fingerprint: fingerprint, Name: name})
+	return m.store.Add(trust.Peer{Fingerprint: fingerprint, Name: name, Address: address.String()})
 }
 
-// Handle is the inbound post-handshake dispatcher. Until control/CONNECT
-// exist, the only permitted operation is PAIR, even for already known keys.
-func (m *Manager) Handle(ctx context.Context, conn *tls.Conn) error {
+// Handle processes an inbound PAIR after the TLS/protocol dispatcher.
+func (m *Manager) Handle(ctx context.Context, conn *tls.Conn, req wire.Message) error {
 	fingerprint, err := transport.Fingerprint(conn.ConnectionState())
 	if err != nil {
 		return err
 	}
-	if err := conn.SetDeadline(time.Now().Add(HandshakeTimeout)); err != nil {
-		return err
+	if req.Type != "PAIR" || !peer.ValidName(req.Name) || req.Port == 0 || len(req.Endpoints) != 0 {
+		return errors.New("invalid PAIR request")
 	}
-	var req message
-	if err := wire.Read(conn, &req); err != nil {
-		return err
-	}
-	if req.Type != "PAIR" || !peer.ValidName(req.Name) {
-		return errors.New("only valid PAIR requests are supported")
-	}
+	source := conn.RemoteAddr().(*net.TCPAddr).AddrPort().Addr().Unmap()
+	address := netip.AddrPortFrom(source, req.Port)
 	a, err := m.begin(ctx, fingerprint, req.Name, true)
 	if err != nil {
 		return err
@@ -146,7 +136,7 @@ func (m *Manager) Handle(ctx context.Context, conn *tls.Conn) error {
 	}
 	stop := context.AfterFunc(a.ctx, func() { conn.Close() })
 	defer stop()
-	if err := wire.Write(conn, message{Type: "PAIR_WAIT", Name: m.name}); err != nil {
+	if err := wire.Write(conn, wire.Message{Type: "PAIR_WAIT", Name: m.name, Port: m.port}); err != nil {
 		return err
 	}
 
@@ -161,9 +151,9 @@ func (m *Manager) Handle(ctx context.Context, conn *tls.Conn) error {
 	}()
 	go func() {
 		defer close(readDone)
-		var confirm message
+		var confirm wire.Message
 		err := wire.Read(conn, &confirm)
-		if err == nil && (confirm.Type != "PAIR_CONFIRM" || confirm.Name != "") {
+		if err == nil && (confirm.Type != "PAIR_CONFIRM" || confirm.Name != "" || confirm.Port != 0 || len(confirm.Endpoints) != 0) {
 			err = errors.New("invalid pairing confirmation")
 		}
 		received <- err
@@ -175,7 +165,7 @@ func (m *Manager) Handle(ctx context.Context, conn *tls.Conn) error {
 		return errors.New("peer disconnected or confirmed before consent")
 	case <-a.approved:
 	}
-	if err := wire.Write(conn, message{Type: "PAIR_ACCEPTED"}); err != nil {
+	if err := wire.Write(conn, wire.Message{Type: "PAIR_ACCEPTED"}); err != nil {
 		return err
 	}
 	select {
@@ -186,10 +176,10 @@ func (m *Manager) Handle(ctx context.Context, conn *tls.Conn) error {
 			return err
 		}
 	}
-	if err := m.commit(fingerprint, a, req.Name); err != nil {
+	if err := m.commit(fingerprint, a, req.Name, address); err != nil {
 		return err
 	}
-	return wire.Write(conn, message{Type: "PAIR_DONE"})
+	return wire.Write(conn, wire.Message{Type: "PAIR_DONE"})
 }
 
 // Pair begins only after the local administrator has explicitly chosen the
@@ -223,33 +213,34 @@ func (m *Manager) Pair(ctx context.Context, fingerprint string, address netip.Ad
 	if err := conn.SetDeadline(deadline); err != nil {
 		return err
 	}
-	if err := wire.Write(conn, message{Type: "PAIR", Name: m.name}); err != nil {
+	if err := wire.Write(conn, wire.Message{Type: "PAIR", Name: m.name, Port: m.port}); err != nil {
 		return err
 	}
-	var response message
+	var response wire.Message
 	if err := wire.Read(conn, &response); err != nil {
 		return err
 	}
-	if response.Type != "PAIR_WAIT" || !peer.ValidName(response.Name) {
+	if response.Type != "PAIR_WAIT" || !peer.ValidName(response.Name) || response.Port == 0 || len(response.Endpoints) != 0 {
 		return errors.New("invalid pairing wait response")
 	}
 	name := response.Name
-	response = message{}
+	address = netip.AddrPortFrom(address.Addr(), response.Port)
+	response = wire.Message{}
 	if err := wire.Read(conn, &response); err != nil {
 		return err
 	}
-	if response.Type != "PAIR_ACCEPTED" || response.Name != "" {
+	if response.Type != "PAIR_ACCEPTED" || response.Name != "" || response.Port != 0 || len(response.Endpoints) != 0 {
 		return errors.New("peer did not accept pairing")
 	}
-	if err := wire.Write(conn, message{Type: "PAIR_CONFIRM"}); err != nil {
+	if err := wire.Write(conn, wire.Message{Type: "PAIR_CONFIRM"}); err != nil {
 		return err
 	}
-	response = message{}
+	response = wire.Message{}
 	if err := wire.Read(conn, &response); err != nil {
 		return err
 	}
-	if response.Type != "PAIR_DONE" || response.Name != "" {
+	if response.Type != "PAIR_DONE" || response.Name != "" || response.Port != 0 || len(response.Endpoints) != 0 {
 		return fmt.Errorf("peer did not complete pairing")
 	}
-	return m.commit(fingerprint, a, name)
+	return m.commit(fingerprint, a, name, address)
 }

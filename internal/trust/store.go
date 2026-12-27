@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/netip"
 	"os"
 	"sort"
 	"sync"
@@ -19,6 +20,7 @@ const MaxPeers = 128
 type Peer struct {
 	Fingerprint string `json:"fingerprint"`
 	Name string `json:"name"`
+	Address string `json:"address,omitempty"`
 }
 
 type file struct {
@@ -66,7 +68,14 @@ func Load(state *identity.State) (*Store, error) {
 }
 
 func valid(p Peer) bool {
-	return peer.ValidFingerprint(p.Fingerprint) && peer.ValidName(p.Name)
+	if !peer.ValidFingerprint(p.Fingerprint) || !peer.ValidName(p.Name) {
+		return false
+	}
+	if p.Address == "" {
+		return true
+	}
+	addr, err := netip.ParseAddrPort(p.Address)
+	return err == nil && addr.Addr().Is4() && addr.Port() != 0 && !addr.Addr().IsUnspecified() && !addr.Addr().IsMulticast()
 }
 
 func (s *Store) Contains(fingerprint string) bool {
@@ -109,9 +118,7 @@ func (s *Store) Add(p Peer) error {
 		if old == p {
 			return nil
 		}
-		return errors.New("peer fingerprint already trusted under another label")
-	}
-	if len(s.peers) >= MaxPeers {
+	} else if len(s.peers) >= MaxPeers {
 		return errors.New("trust capacity reached")
 	}
 	next := clone(s.peers)

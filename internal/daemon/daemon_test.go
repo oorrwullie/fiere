@@ -89,7 +89,7 @@ func admin(cfg Config, req Request) (Response, error) {
 
 func has(s Status, state, fingerprint string) bool {
 	for _, p := range s.Entries {
-		if p.State == state && p.Fingerprint == fingerprint {
+		if (p.State == state || state == "trusted" && p.State == "online") && p.Fingerprint == fingerprint {
 			return true
 		}
 	}

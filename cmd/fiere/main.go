@@ -75,7 +75,7 @@ func command(runtime, action, target string) error {
 		case "accept":
 			states = []string{"pending"}
 		case "forget":
-			states = []string{"trusted", "pending"}
+			states = []string{"trusted", "online", "pending"}
 		}
 		entry, err := resolve(view.Entries, target, states...)
 		if err != nil {
