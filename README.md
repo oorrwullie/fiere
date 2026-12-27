@@ -44,3 +44,9 @@ daemon. Proposed IPv4 discovery defaults are group 239.255.77.77, UDP 45871,
 TTL 1, 30-second announcements and a 90-second lease; hardware multicast and
 port conflict validation remain outstanding. At most 128 locators are retained.
 Discovery packets are limited to 512 bytes; JSON control frames to 64 KiB.
+
+The trust and TLS increment adds a versioned atomic `known_peers` store and
+TLS 1.3 mutual Ed25519 proof of possession with exact public-key pinning.
+Trust mutations are explicit, serialized and fail closed on uncertain storage
+errors; hostname collisions convey no authority. These packages do not yet
+expose a daemon network listener or pairing command.

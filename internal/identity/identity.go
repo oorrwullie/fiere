@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-const maxFile = 16 * 1024
+const maxFile = 64 * 1024
 
 type Identity struct {
 	Certificate tls.Certificate
@@ -206,4 +206,17 @@ func (s *State) write(name string, data []byte) error {
 		return err
 	}
 	return s.dir.Sync()
+}
+
+// ReadKnownPeers reads the protected trust file. A missing file is distinct
+// from a damaged file; callers must never interpret corruption as empty trust.
+func (s *State) ReadKnownPeers() ([]byte, error) { return s.read("known_peers") }
+
+// WriteKnownPeers atomically replaces protected trust data. The caller must
+// serialize mutations and stop using the store on ambiguous durability errors.
+func (s *State) WriteKnownPeers(data []byte) error {
+	if len(data) > maxFile {
+		return errors.New("trust file exceeds size limit")
+	}
+	return s.write("known_peers", data)
 }
