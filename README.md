@@ -27,26 +27,45 @@ make build GOARCH=arm64
 make install DESTDIR=/tmp/fiere-stage
 ```
 
-The current slice implements only the foreground daemon and persistent machine
-identity. For local development, run `build/fiered -state-dir ./state` (choose a
-private, daemon-owned directory with a trusted parent). It prints the public-key
-fingerprint and stops on SIGTERM or SIGINT. It does not listen on the network or
-publish sockets yet. Never copy the private key between machines. The default
-state directory must be owned by the dedicated service account; installation
-does not create accounts or start services. Identity certificate validity is ten
-years; expired or invalid identity material fails closed. Certificate recovery
-from a valid private key preserves the public-key fingerprint.
+The daemon now supports discovery and explicit bilateral pairing. For local
+development on two machines (or two isolated runtime/state directories), run:
 
-The discovery and framing increment adds the internal, untrusted UDP inventory
-and bounded control framing. It deliberately does not advertise a TCP service
-before a TLS listener exists. The next increment will connect discovery to the
-daemon. Proposed IPv4 discovery defaults are group 239.255.77.77, UDP 45871,
-TTL 1, 30-second announcements and a 90-second lease; hardware multicast and
-port conflict validation remain outstanding. At most 128 locators are retained.
-Discovery packets are limited to 512 bytes; JSON control frames to 64 KiB.
+```sh
+build/fiered -state-dir ./state -runtime-dir ./run
+build/fiere -runtime-dir ./run peers
+build/fiere -runtime-dir ./run pair <peer>
+# On the other machine:
+build/fiere -runtime-dir ./run accept <peer>
+```
 
-The trust and TLS increment adds a versioned atomic `known_peers` store and
-TLS 1.3 mutual Ed25519 proof of possession with exact public-key pinning.
-Trust mutations are explicit, serialized and fail closed on uncertain storage
-errors; hostname collisions convey no authority. These packages do not yet
-expose a daemon network listener or pairing command.
+Run the daemon as a dedicated unprivileged service account. The default state
+and runtime directories must have trusted parents and be owned by that account;
+installation does not create users or start services. Never copy identity keys
+between machines. Trust authority is restricted to root or the daemon UID;
+application-group users can read status but cannot administer trust.
+
+Peers can be specified by full SHA-256 fingerprint or an unambiguous hostname
+(label selection prompts for the actual fingerprint). For manual fallback use
+`pair <fingerprint>@<IPv4>:<TCP-port>`. Verify fingerprints independently to
+avoid first-contact impersonation; discovery itself is unauthenticated.
+`forget <peer>` removes local trust and cancels pending pairing. Pairing
+expires after 90 seconds. Loss of the final acknowledgement after explicit
+bilateral consent may leave one-sided trust; repeat the same pinned pairing.
+Future application sessions must require trust on both machines.
+
+The daemon listens on IPv4 TCP port 45872 by default. Discovery defaults:
+239.255.77.77:45871/UDP, TTL 1, startup requests, 30-second announcements,
+90-second locator leases, 128 candidates, and at most eight eligible IPv4
+interfaces. `-interface` selects one interface; `-discovery-port 0` disables
+discovery for manual pairing. Use a local-network firewall where appropriate;
+the TCP listener is not intrinsically restricted to the multicast domain.
+Hardware port conflict validation is still outstanding.
+
+TLS handshakes have a five-second deadline; at most 32 remote connections and
+16 pending pairs, with bounded 512-byte discovery packets and 64 KiB control
+frames. Identity certificates are self-signed Ed25519 and valid for ten years;
+expired/invalid state fails closed. Key-only recovery preserves fingerprint.
+Trust writes are atomic and fail closed on uncertain persistence.
+
+**Application sockets are not reflected or forwarded yet.** The current TCP
+dispatcher accepts pairing only, even for known peers.

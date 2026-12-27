@@ -23,4 +23,5 @@ jobs:
       - run: |
           make build GOARCH=arm64
           test "$(stat -c %s build/fiered)" -le 10485760
+          test "$(stat -c %s build/fiere)" -le 10485760
           test "$(go list -m | wc -l)" -eq 1
