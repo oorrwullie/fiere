@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/oorrwullie/fiere/internal/discovery"
+	"github.com/oorrwullie/fiere/internal/control"
+	"github.com/oorrwullie/fiere/internal/endpoints"
 	"github.com/oorrwullie/fiere/internal/identity"
 	"github.com/oorrwullie/fiere/internal/pairing"
 	"github.com/oorrwullie/fiere/internal/peer"
@@ -79,11 +81,11 @@ func Run(ctx context.Context, cfg Config) error {
 		return err
 	}
 	defer runtimeDir.Close()
-	control, err := localListener(cfg.RuntimeDir, "control.sock", 0600)
+	adminSocket, err := localListener(cfg.RuntimeDir, "control.sock", 0600)
 	if err != nil {
 		return err
 	}
-	defer control.Close()
+	defer adminSocket.Close()
 	status, err := localListener(cfg.RuntimeDir, "status.sock", 0660)
 	if err != nil {
 		return err
@@ -95,14 +97,30 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 	defer tcp.Close()
 	inventory := discovery.NewInventory(id.Fingerprint)
-	manager := pairing.New(id, cfg.Name, store)
+	manager := pairing.New(id, cfg.Name, uint16(tcp.Addr().(*net.TCPAddr).Port), store)
+	channels := control.New(id, store, inventory)
+	local, err := endpoints.Prepare(cfg.RuntimeDir)
+	if err != nil {
+		return err
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
 	defer func() {
 		cancel()
 		wg.Wait()
 	}()
-	errs := make(chan error, 3)
+	errs := make(chan error, 4)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		channels.Run(ctx)
+	}()
+	go func() {
+		defer wg.Done()
+		if err := endpoints.Watch(ctx, local, channels.UpdateLocal); err != nil && ctx.Err() == nil {
+			errs <- err
+		}
+	}()
 	start := func(listener net.Listener, limit int, handle func(context.Context, net.Conn)) {
 		wg.Add(1)
 		go func() {
@@ -118,11 +136,28 @@ func Run(ctx context.Context, cfg Config) error {
 		hctx, cancel := context.WithTimeout(ctx, pairing.HandshakeTimeout)
 		err := conn.HandshakeContext(hctx)
 		cancel()
-		if err == nil {
-			_ = manager.Handle(ctx, conn)
+		if err != nil {
+			return
+		}
+		fingerprint, err := transport.Fingerprint(conn.ConnectionState())
+		if err != nil {
+			return
+		}
+		_ = conn.SetDeadline(time.Now().Add(pairing.HandshakeTimeout))
+		var msg wire.Message
+		if wire.Read(conn, &msg) != nil {
+			return
+		}
+		switch msg.Type {
+		case "PAIR":
+			_ = manager.Handle(ctx, conn, msg)
+		case "CONTROL":
+			if msg.Name == "" && msg.Port == 0 && len(msg.Endpoints) == 0 {
+				_ = channels.Accept(ctx, conn, fingerprint)
+			}
 		}
 	})
-	start(control, 16, func(ctx context.Context, conn net.Conn) {
+	start(adminSocket, 16, func(ctx context.Context, conn net.Conn) {
 		if !authorizedAdmin(conn) {
 			return
 		}
@@ -141,6 +176,7 @@ func Run(ctx context.Context, cfg Config) error {
 				err = manager.Accept(req.Fingerprint)
 			case "forget":
 				err = manager.Forget(req.Fingerprint)
+				channels.Revoke(req.Fingerprint)
 			case "pair":
 				addr, parseErr := netip.ParseAddrPort(req.Address)
 				if parseErr != nil || !addr.Addr().Is4() || addr.Port() == 0 ||
@@ -168,8 +204,11 @@ func Run(ctx context.Context, cfg Config) error {
 		for _, p := range manager.Pending() {
 			result.Entries = append(result.Entries, Entry{State: "pending", Name: p.Name, Fingerprint: p.Fingerprint})
 		}
+		online := channels.Remote()
 		for _, p := range store.Snapshot() {
-			result.Entries = append(result.Entries, Entry{State: "trusted", Name: p.Name, Fingerprint: p.Fingerprint})
+			state := "trusted"
+			if _, ok := online[p.Fingerprint]; ok { state = "online" }
+			result.Entries = append(result.Entries, Entry{State: state, Name: p.Name, Fingerprint: p.Fingerprint, Address: p.Address})
 		}
 		_ = wire.Write(conn, result)
 	})

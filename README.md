@@ -67,5 +67,17 @@ frames. Identity certificates are self-signed Ed25519 and valid for ten years;
 expired/invalid state fails closed. Key-only recovery preserves fingerprint.
 Trust writes are atomic and fail closed on uncertain persistence.
 
-**Application sockets are not reflected or forwarded yet.** The current TCP
-dispatcher accepts pairing only, even for known peers.
+**Application sockets are not reflected or forwarded yet.**
+
+Trusted peers now establish one persistent control channel (the lower
+fingerprint initiates). Each side must independently trust the other's key.
+Local publication is filesystem-authoritative: listen on
+`/run/fiere/local/<name>.sock` with group write permission and the daemon's
+group. The local directory is sticky/setgid, and native inotify reconciliation
+publishes bounded, sorted name snapshots on change and every 60 seconds as a
+failsafe. Names are limited to 32 bytes, with at most 64 endpoints per machine
+and 256 directory entries; unsafe entries never publish. Up to 16 control
+sessions are allowed. Revocation closes a peer's control connection.
+Manual pairing retains its last explicitly paired locator as a fallback;
+discovery may supply a fresher locator, never a new key.
+Remote socket reflection and forwarding are not yet implemented.
