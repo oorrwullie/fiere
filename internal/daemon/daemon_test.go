@@ -35,26 +35,31 @@ func config(t *testing.T, name string) Config {
 	return Config{StateDir: filepath.Join(dir, "state"), RuntimeDir: filepath.Join(dir, "run"), Name: name, Listen: address}
 }
 
-func start(t *testing.T, cfg Config) {
+func start(t *testing.T, cfg Config) func() {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- Run(ctx, cfg) }()
-	t.Cleanup(func() {
-		cancel()
-		select {
-		case err := <-done:
-			if err != nil {
-				t.Error(err)
+	var once sync.Once
+	stop := func() {
+		once.Do(func() {
+			cancel()
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Error(err)
+				}
+			case <-time.After(3*time.Second):
+				t.Error("daemon did not stop")
 			}
-		case <-time.After(3*time.Second):
-			t.Error("daemon did not stop")
-		}
-	})
+		})
+	}
+	t.Cleanup(stop)
 	wait(t, func() bool {
 		_, err := readStatus(cfg)
 		return err == nil
 	})
+	return stop
 }
 
 func wait(t *testing.T, condition func() bool) {
@@ -107,7 +112,7 @@ func has(s Status, state, fingerprint string) bool {
 func TestBilateralPairAndForgetOverRealSockets(t *testing.T) {
 	a, b := config(t, "gary"), config(t, "terry")
 	start(t, a)
-	start(t, b)
+	stopB := start(t, b)
 	sa, err := readStatus(a)
 	if err != nil {
 		t.Fatal(err)
@@ -247,6 +252,43 @@ func TestBilateralPairAndForgetOverRealSockets(t *testing.T) {
 	buf := make([]byte, 6)
 	if _, err := io.ReadFull(server, buf); err != nil || string(buf) != "active" {
 		t.Fatalf("active transfer: %q, %v", buf, err)
+	}
+	// Restart a trusted daemon with the application listener still alive.
+	// All old streams must die, trust and identity must survive, and native
+	// reflection must rebuild without a second pairing.
+	stopB()
+	if _, err := client.Read(buf); err == nil {
+		t.Fatal("stream survived control loss")
+	} else if nerr, ok := err.(net.Error); ok && nerr.Timeout() {
+		t.Fatal("lost control stream did not close promptly")
+	}
+	if _, err := server.Read(buf); err == nil {
+		t.Fatal("old server stream survived daemon stop")
+	}
+	client.Close()
+	server.Close()
+	wait(t, func() bool { _, err := os.Lstat(reflected); return os.IsNotExist(err) })
+	start(t, b)
+	restarted, err := readStatus(b)
+	if err != nil || restarted.Local != sb.Local || !has(restarted, "trusted", sa.Local) {
+		t.Fatalf("restart lost identity or trust: %+v, %v", restarted, err)
+	}
+	wait(t, func() bool {
+		info, err := os.Lstat(reflected)
+		return err == nil && info.Mode()&os.ModeSocket != 0
+	})
+	client, err = net.DialUnix("unix", nil, &net.UnixAddr{Name: reflected, Net: "unix"})
+	if err != nil { t.Fatal(err) }
+	defer client.Close()
+	_ = app.SetDeadline(time.Now().Add(3*time.Second))
+	server, err = app.AcceptUnix()
+	if err != nil { t.Fatal(err) }
+	defer server.Close()
+	_ = client.SetDeadline(time.Now().Add(3*time.Second))
+	_ = server.SetDeadline(time.Now().Add(3*time.Second))
+	if _, err := client.Write([]byte("active")); err != nil { t.Fatal(err) }
+	if _, err := io.ReadFull(server, buf); err != nil || string(buf) != "active" {
+		t.Fatalf("reconnected transfer: %q, %v", buf, err)
 	}
 	res, err = admin(b, Request{Action: "forget", Fingerprint: sa.Local})
 	if err != nil || res.Error != "" {

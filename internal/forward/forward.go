@@ -37,14 +37,26 @@ func New(id identity.Identity, control *control.Manager, local string) *Manager 
 	return &Manager{id: id, control: control, local: local, active: make(map[net.Conn]string)}
 }
 
-func (m *Manager) track(id string, conn net.Conn) bool {
+// track binds the stream to a control-session lease and the parent lifetime.
+// Cancellation closes the application/TLS endpoint even if a new session
+// for the same peer appears before reflection reconciliation runs.
+func (m *Manager) track(ctx context.Context, id string, conn net.Conn, lease context.Context) (context.Context, func(), bool) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	if len(m.active) >= MaxStreams || !m.control.Online(id) {
-		return false
+	if len(m.active) >= MaxStreams || lease.Err() != nil {
+		m.mu.Unlock()
+		return nil, nil, false
 	}
 	m.active[conn] = id
-	return true
+	m.mu.Unlock()
+	ctx, cancel := context.WithCancel(ctx)
+	stopLease := context.AfterFunc(lease, cancel)
+	stopConn := context.AfterFunc(ctx, func() { closeNow(conn) })
+	return ctx, func() {
+		stopLease()
+		stopConn()
+		cancel()
+		m.untrack(conn)
+	}, true
 }
 
 func (m *Manager) untrack(conn net.Conn) {
@@ -58,18 +70,6 @@ func (m *Manager) Revoke(id string) {
 	defer m.mu.Unlock()
 	for conn, peer := range m.active {
 		if peer == id {
-			closeNow(conn)
-		}
-	}
-}
-
-// CloseOffline also terminates streams when the authenticated control channel
-// disappears or storage becomes uncertain.
-func (m *Manager) CloseOffline() {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for conn, id := range m.active {
-		if !m.control.Online(id) {
 			closeNow(conn)
 		}
 	}
@@ -129,17 +129,24 @@ func dialLocal(ctx context.Context, dir, endpoint string) (*net.UnixConn, error)
 // authenticated live control trust and point-of-use socket validation pass.
 func (m *Manager) Incoming(ctx context.Context, id string, remote *tls.Conn, msg wire.Message) error {
 	if msg.Type != "CONNECT" || msg.Name != "" || msg.Port != 0 || len(msg.Endpoints) != 0 ||
-		!endpoints.ValidName(msg.Endpoint) || !slices.Contains(m.control.Local(), msg.Endpoint) ||
-		!m.track(id, remote) {
+		!endpoints.ValidName(msg.Endpoint) || !slices.Contains(m.control.Local(), msg.Endpoint) {
 		return errors.New("endpoint or peer unavailable")
 	}
-	defer m.untrack(remote)
+	lease, ok := m.control.Lease(id)
+	if !ok {
+		return errors.New("peer unavailable")
+	}
+	ctx, release, ok := m.track(ctx, id, remote, lease)
+	if !ok {
+		return errors.New("stream capacity exceeded or control lost")
+	}
+	defer release()
 	app, err := dialLocal(ctx, m.local, msg.Endpoint)
 	if err != nil {
 		return err
 	}
 	defer app.Close()
-	if !m.control.Online(id) {
+	if ctx.Err() != nil || lease.Err() != nil || !m.control.Online(id) {
 		return errors.New("peer no longer trusted")
 	}
 	if err := wire.Write(remote, wire.Message{Type: "CONNECT_OK"}); err != nil {
@@ -150,11 +157,15 @@ func (m *Manager) Incoming(ctx context.Context, id string, remote *tls.Conn, msg
 }
 
 func (m *Manager) Outgoing(ctx context.Context, id, endpoint string, app *net.UnixConn) error {
-	address, ok := m.control.Target(id, endpoint)
-	if !ok || !m.track(id, app) {
+	address, lease, ok := m.control.Target(id, endpoint)
+	if !ok {
 		return errors.New("endpoint or peer unavailable")
 	}
-	defer m.untrack(app)
+	ctx, release, ok := m.track(ctx, id, app, lease)
+	if !ok {
+		return errors.New("stream capacity exceeded or control lost")
+	}
+	defer release()
 	cfg, err := transport.Client(m.id, id)
 	if err != nil {
 		return err
@@ -166,12 +177,14 @@ func (m *Manager) Outgoing(ctx context.Context, id, endpoint string, app *net.Un
 		return err
 	}
 	defer raw.Close()
+	stopRaw := context.AfterFunc(ctx, func() { raw.Close() })
+	defer stopRaw()
 	remote := tls.Client(raw, cfg)
 	_ = remote.SetDeadline(time.Now().Add(5*time.Second))
 	if err := remote.HandshakeContext(hctx); err != nil {
 		return err
 	}
-	if !m.control.Online(id) {
+	if ctx.Err() != nil || lease.Err() != nil || !m.control.Online(id) {
 		return errors.New("peer no longer trusted")
 	}
 	if err := wire.Write(remote, wire.Message{Type: "CONNECT", Endpoint: endpoint}); err != nil {
@@ -196,7 +209,7 @@ type halfConn interface {
 // EOF half-closes the destination; the reverse direction may continue. An
 // actual error or cancellation closes both streams and unblocks both copies.
 func bridge(ctx context.Context, a, b halfConn) error {
-	closeBoth := func() { a.Close(); b.Close() }
+	closeBoth := func() { closeNow(a); closeNow(b) }
 	stop := context.AfterFunc(ctx, closeBoth)
 	defer stop()
 	defer closeBoth()
