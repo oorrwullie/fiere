@@ -71,5 +71,6 @@ type Message struct {
 	Type string `json:"type"`
 	Name string `json:"name,omitempty"`
 	Port uint16 `json:"port,omitempty"`
+	Endpoint string `json:"endpoint,omitempty"`
 	Endpoints []string `json:"endpoints,omitempty"`
 }
