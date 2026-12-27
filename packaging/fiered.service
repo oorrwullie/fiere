@@ -1,0 +1,19 @@
+[Unit]
+Description=Fiere encrypted Unix socket transport
+After=network.target
+
+[Service]
+Type=simple
+User=fiere
+Group=fiere
+ExecStart=/usr/sbin/fiered
+UMask=0077
+RuntimeDirectory=fiere
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+StateDirectory=fiere
+StateDirectoryMode=0700
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

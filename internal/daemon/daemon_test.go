@@ -1,22 +1,22 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"io"
-	"bytes"
-	"sync"
 	"net"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
-	"github.com/oorrwullie/fiere/internal/wire"
 	"github.com/oorrwullie/fiere/internal/forward"
 	"github.com/oorrwullie/fiere/internal/identity"
 	"github.com/oorrwullie/fiere/internal/transport"
 	"github.com/oorrwullie/fiere/internal/trust"
+	"github.com/oorrwullie/fiere/internal/wire"
 )
 
 func config(t *testing.T, name string) Config {
@@ -49,7 +49,7 @@ func start(t *testing.T, cfg Config) func() {
 				if err != nil {
 					t.Error(err)
 				}
-			case <-time.After(3*time.Second):
+			case <-time.After(3 * time.Second):
 				t.Error("daemon did not stop")
 			}
 		})
@@ -92,7 +92,7 @@ func admin(cfg Config, req Request) (Response, error) {
 		return res, err
 	}
 	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(5*time.Second))
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
 	if err := wire.Write(conn, req); err != nil {
 		return res, err
 	}
@@ -129,7 +129,10 @@ func TestBilateralPairAndForgetOverRealSockets(t *testing.T) {
 			}
 		}
 	}
-	type result struct { res Response; err error }
+	type result struct {
+		res Response
+		err error
+	}
 	done := make(chan result, 1)
 	go func() {
 		res, err := admin(a, Request{Action: "pair", Fingerprint: sb.Local, Address: b.Listen})
@@ -163,9 +166,13 @@ func TestBilateralPairAndForgetOverRealSockets(t *testing.T) {
 	// concurrent request/response streams and half-close through independent TLS.
 	socket := filepath.Join(b.RuntimeDir, "local", "echo.sock")
 	app, err := net.ListenUnix("unix", &net.UnixAddr{Name: socket, Net: "unix"})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer app.Close()
-	if err := os.Chmod(socket, 0660); err != nil { t.Fatal(err) }
+	if err := os.Chmod(socket, 0660); err != nil {
+		t.Fatal(err)
+	}
 	reflected := filepath.Join(a.RuntimeDir, "peers", forward.PeerDir(trust.Peer{Fingerprint: sb.Local, Name: b.Name}), "echo.sock")
 	wait(t, func() bool {
 		info, err := os.Lstat(reflected)
@@ -173,18 +180,30 @@ func TestBilateralPairAndForgetOverRealSockets(t *testing.T) {
 	})
 	// An unpaired machine proves possession of its own key but cannot CONNECT.
 	unknownState, err := identity.OpenState(filepath.Join(t.TempDir(), "unknown"))
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer unknownState.Close()
 	unknown, err := unknownState.Load()
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	unknownTLS, err := transport.Client(unknown, sb.Local)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	raw, err := net.DialTimeout("tcp", b.Listen, time.Second)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	external := tls.Client(raw, unknownTLS)
-	_ = external.SetDeadline(time.Now().Add(2*time.Second))
-	if err := external.Handshake(); err != nil { t.Fatal(err) }
-	if err := wire.Write(external, wire.Message{Type: "CONNECT", Endpoint: "echo.sock"}); err != nil { t.Fatal(err) }
+	_ = external.SetDeadline(time.Now().Add(2 * time.Second))
+	if err := external.Handshake(); err != nil {
+		t.Fatal(err)
+	}
+	if err := wire.Write(external, wire.Message{Type: "CONNECT", Endpoint: "echo.sock"}); err != nil {
+		t.Fatal(err)
+	}
 	var reply wire.Message
 	if err := wire.Read(external, &reply); err == nil {
 		t.Fatal("unpaired machine received CONNECT response")
@@ -203,9 +222,11 @@ func TestBilateralPairAndForgetOverRealSockets(t *testing.T) {
 			go func() {
 				defer workers.Done()
 				defer conn.Close()
-				_ = conn.SetDeadline(time.Now().Add(5*time.Second))
+				_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
 				data, err := io.ReadAll(conn)
-				if err == nil { _, _ = conn.Write(data) }
+				if err == nil {
+					_, _ = conn.Write(data)
+				}
 			}()
 		}
 		workers.Wait()
@@ -215,40 +236,67 @@ func TestBilateralPairAndForgetOverRealSockets(t *testing.T) {
 	for i := range 2 {
 		go func() {
 			conn, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: reflected, Net: "unix"})
-			if err != nil { results <- err; return }
+			if err != nil {
+				results <- err
+				return
+			}
 			defer conn.Close()
-			_ = conn.SetDeadline(time.Now().Add(5*time.Second))
+			_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
 			want := bytes.Repeat([]byte{byte(i), 0xff, 0x01}, 10000)
-			if _, err := conn.Write(want); err != nil { results <- err; return }
-			if err := conn.CloseWrite(); err != nil { results <- err; return }
+			if _, err := conn.Write(want); err != nil {
+				results <- err
+				return
+			}
+			if err := conn.CloseWrite(); err != nil {
+				results <- err
+				return
+			}
 			got, err := io.ReadAll(conn)
-			if err == nil && !bytes.Equal(got, want) { err = io.ErrUnexpectedEOF }
+			if err == nil && !bytes.Equal(got, want) {
+				err = io.ErrUnexpectedEOF
+			}
 			results <- err
 		}()
 	}
 	for range 2 {
-		if err := <-results; err != nil { t.Fatal(err) }
+		if err := <-results; err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := <-serverDone; err != nil { t.Fatal(err) }
-	if err := app.Close(); err != nil { t.Fatal(err) }
+	if err := <-serverDone; err != nil {
+		t.Fatal(err)
+	}
+	if err := app.Close(); err != nil {
+		t.Fatal(err)
+	}
 	wait(t, func() bool { _, err := os.Lstat(reflected); return os.IsNotExist(err) })
 	app, err = net.ListenUnix("unix", &net.UnixAddr{Name: socket, Net: "unix"})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer app.Close()
-	if err := os.Chmod(socket, 0660); err != nil { t.Fatal(err) }
+	if err := os.Chmod(socket, 0660); err != nil {
+		t.Fatal(err)
+	}
 	wait(t, func() bool { _, err := os.Lstat(reflected); return err == nil })
 	// Revocation must terminate a live application stream, not merely deny
 	// future sessions. Keep both ends open after a proven transfer.
 	client, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: reflected, Net: "unix"})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer client.Close()
-	_ = app.SetDeadline(time.Now().Add(3*time.Second))
+	_ = app.SetDeadline(time.Now().Add(3 * time.Second))
 	server, err := app.AcceptUnix()
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer server.Close()
-	_ = client.SetDeadline(time.Now().Add(3*time.Second))
-	_ = server.SetDeadline(time.Now().Add(3*time.Second))
-	if _, err := client.Write([]byte("active")); err != nil { t.Fatal(err) }
+	_ = client.SetDeadline(time.Now().Add(3 * time.Second))
+	_ = server.SetDeadline(time.Now().Add(3 * time.Second))
+	if _, err := client.Write([]byte("active")); err != nil {
+		t.Fatal(err)
+	}
 	buf := make([]byte, 6)
 	if _, err := io.ReadFull(server, buf); err != nil || string(buf) != "active" {
 		t.Fatalf("active transfer: %q, %v", buf, err)
@@ -278,15 +326,21 @@ func TestBilateralPairAndForgetOverRealSockets(t *testing.T) {
 		return err == nil && info.Mode()&os.ModeSocket != 0
 	})
 	client, err = net.DialUnix("unix", nil, &net.UnixAddr{Name: reflected, Net: "unix"})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer client.Close()
-	_ = app.SetDeadline(time.Now().Add(3*time.Second))
+	_ = app.SetDeadline(time.Now().Add(3 * time.Second))
 	server, err = app.AcceptUnix()
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer server.Close()
-	_ = client.SetDeadline(time.Now().Add(3*time.Second))
-	_ = server.SetDeadline(time.Now().Add(3*time.Second))
-	if _, err := client.Write([]byte("active")); err != nil { t.Fatal(err) }
+	_ = client.SetDeadline(time.Now().Add(3 * time.Second))
+	_ = server.SetDeadline(time.Now().Add(3 * time.Second))
+	if _, err := client.Write([]byte("active")); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := io.ReadFull(server, buf); err != nil || string(buf) != "active" {
 		t.Fatalf("reconnected transfer: %q, %v", buf, err)
 	}
@@ -305,7 +359,9 @@ func TestBilateralPairAndForgetOverRealSockets(t *testing.T) {
 		t.Fatal("application stream was not terminated promptly")
 	}
 	wait(t, func() bool { _, err := os.Lstat(reflected); return os.IsNotExist(err) })
-	if err := app.Close(); err != nil { t.Fatal(err) }
+	if err := app.Close(); err != nil {
+		t.Fatal(err)
+	}
 	sb2, err = readStatus(b)
 	if err != nil || has(sb2, "trusted", sa.Local) {
 		t.Fatalf("revoked key still trusted: %+v, %v", sb2, err)
@@ -317,9 +373,13 @@ func TestForgottenPendingPairCannotCommit(t *testing.T) {
 	start(t, a)
 	start(t, b)
 	sa, err := readStatus(a)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	sb, err := readStatus(b)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	done := make(chan bool, 1)
 	go func() {
 		res, err := admin(a, Request{Action: "pair", Fingerprint: sb.Local, Address: b.Listen})
@@ -351,11 +411,17 @@ func TestDisconnectedAdminAbandonsPair(t *testing.T) {
 	start(t, a)
 	start(t, b)
 	sa, err := readStatus(a)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	sb, err := readStatus(b)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	conn, err := net.Dial("unix", filepath.Join(a.RuntimeDir, "control.sock"))
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer conn.Close()
 	if err := wire.Write(conn, Request{Action: "pair", Fingerprint: sb.Local, Address: b.Listen}); err != nil {
 		t.Fatal(err)
@@ -376,7 +442,9 @@ func TestDisconnectedAdminAbandonsPair(t *testing.T) {
 
 func TestListenerBudgetRejectsOverflowAndRecovers(t *testing.T) {
 	l, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer l.Close()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -390,14 +458,19 @@ func TestListenerBudgetRejectsOverflowAndRecovers(t *testing.T) {
 		})
 	}()
 	first, err := net.Dial("tcp", l.Addr().String())
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer first.Close()
 	select {
 	case <-entered:
-	case <-time.After(time.Second): t.Fatal("first connection not admitted")
+	case <-time.After(time.Second):
+		t.Fatal("first connection not admitted")
 	}
 	extra, err := net.Dial("tcp", l.Addr().String())
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer extra.Close()
 	_ = extra.SetReadDeadline(time.Now().Add(time.Second))
 	var b [1]byte
@@ -411,16 +484,22 @@ func TestListenerBudgetRejectsOverflowAndRecovers(t *testing.T) {
 	deadline := time.Now().Add(time.Second)
 	for {
 		next, err := net.Dial("tcp", l.Addr().String())
-		if err != nil { t.Fatal(err) }
+		if err != nil {
+			t.Fatal(err)
+		}
 		select {
 		case <-entered:
 			next.Close()
 			cancel()
-			if err := <-done; err != nil { t.Fatal(err) }
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
 			return
-		case <-time.After(20*time.Millisecond):
+		case <-time.After(20 * time.Millisecond):
 			next.Close()
-			if time.Now().After(deadline) { t.Fatal("listener capacity did not recover") }
+			if time.Now().After(deadline) {
+				t.Fatal("listener capacity did not recover")
+			}
 		}
 	}
 }

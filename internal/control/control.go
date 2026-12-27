@@ -23,29 +23,29 @@ import (
 const MaxOnline = 16
 
 const (
-	snapshotInterval = 100 * time.Millisecond
+	snapshotInterval      = 100 * time.Millisecond
 	maxSnapshotsPerSecond = 32
 )
 
 type session struct {
-	conn *tls.Conn
-	ctx context.Context
-	cancel context.CancelFunc
+	conn    *tls.Conn
+	ctx     context.Context
+	cancel  context.CancelFunc
 	address netip.AddrPort
 	updates chan struct{}
-	remote []string
+	remote  []string
 }
 
 type Manager struct {
-	id identity.Identity
-	port uint16
-	store *trust.Store
+	id        identity.Identity
+	port      uint16
+	store     *trust.Store
 	inventory *discovery.Inventory
-	mu sync.Mutex
-	local []string
-	sessions map[string]*session
-	dialing map[string]bool
-	changes chan struct{}
+	mu        sync.Mutex
+	local     []string
+	sessions  map[string]*session
+	dialing   map[string]bool
+	changes   chan struct{}
 }
 
 func New(id identity.Identity, port uint16, store *trust.Store, inventory *discovery.Inventory) *Manager {
@@ -165,7 +165,7 @@ func (m *Manager) exchange(ctx context.Context, id string, s *session) error {
 	go func() {
 		defer close(done)
 		for {
-			_ = s.conn.SetWriteDeadline(time.Now().Add(5*time.Second))
+			_ = s.conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
 			if err := wire.Write(s.conn, wire.Message{Type: "ENDPOINTS", Endpoints: m.Local()}); err != nil {
 				cancel()
 				return
@@ -223,13 +223,13 @@ func (m *Manager) dial(ctx context.Context, id string, address netip.AddrPort) b
 	}
 	hctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	raw, err := (&net.Dialer{KeepAliveConfig: net.KeepAliveConfig{Enable: true, Idle: 30*time.Second, Interval: 10*time.Second, Count: 3}}).DialContext(hctx, "tcp", address.String())
+	raw, err := (&net.Dialer{KeepAliveConfig: net.KeepAliveConfig{Enable: true, Idle: 30 * time.Second, Interval: 10 * time.Second, Count: 3}}).DialContext(hctx, "tcp", address.String())
 	if err != nil {
 		return false
 	}
 	defer raw.Close()
 	conn := tls.Client(raw, cfg)
-	_ = conn.SetDeadline(time.Now().Add(5*time.Second))
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
 	if err := conn.HandshakeContext(hctx); err != nil {
 		return false
 	}
@@ -306,7 +306,7 @@ func (m *Manager) Run(ctx context.Context) {
 		m.mu.Unlock()
 	}
 	visit()
-	ticker := time.NewTicker(5*time.Second)
+	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 	for {
 		select {

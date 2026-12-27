@@ -91,9 +91,9 @@ func write(w io.Writer, p []byte) error {
 // Message is the protocol's bounded control envelope. Each operation validates
 // its required fields before acting.
 type Message struct {
-	Type string `json:"type"`
-	Name string `json:"name,omitempty"`
-	Port uint16 `json:"port,omitempty"`
-	Endpoint string `json:"endpoint,omitempty"`
+	Type      string   `json:"type"`
+	Name      string   `json:"name,omitempty"`
+	Port      uint16   `json:"port,omitempty"`
+	Endpoint  string   `json:"endpoint,omitempty"`
 	Endpoints []string `json:"endpoints,omitempty"`
 }

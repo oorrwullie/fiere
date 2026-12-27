@@ -19,25 +19,25 @@ import (
 )
 
 const (
-	Timeout = 90 * time.Second
+	Timeout          = 90 * time.Second
 	HandshakeTimeout = 5 * time.Second
-	MaxPending = 16
+	MaxPending       = 16
 )
 
 type attempt struct {
-	name string
-	inbound bool
+	name     string
+	inbound  bool
 	approved chan struct{}
-	ctx context.Context
-	cancel context.CancelFunc
+	ctx      context.Context
+	cancel   context.CancelFunc
 }
 
 type Manager struct {
-	id identity.Identity
-	name string
-	port uint16
-	store *trust.Store
-	mu sync.Mutex
+	id      identity.Identity
+	name    string
+	port    uint16
+	store   *trust.Store
+	mu      sync.Mutex
 	pending map[string]*attempt
 }
 

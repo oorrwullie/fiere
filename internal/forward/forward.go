@@ -25,10 +25,10 @@ const MaxStreams = 32
 const oPath = 0x200000 // Linux O_PATH; no third-party syscall package.
 
 type Manager struct {
-	id identity.Identity
+	id      identity.Identity
 	control *control.Manager
-	local string
-	slots chan struct{}
+	local   string
+	slots   chan struct{}
 }
 
 func New(id identity.Identity, control *control.Manager, local string) *Manager {
@@ -97,7 +97,7 @@ func dialPinned(ctx context.Context, fd int, path string) (*net.UnixConn, error)
 	if st.Mode&syscall.S_IFMT != syscall.S_IFSOCK || st.Gid != uint32(os.Getegid()) || st.Mode&0020 == 0 || st.Nlink != 1 {
 		return nil, errors.New("endpoint is not an eligible group socket")
 	}
-	conn, err := (&net.Dialer{Timeout: 5*time.Second}).DialContext(ctx, "unix", fmt.Sprintf("/proc/self/fd/%d", fd))
+	conn, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "unix", fmt.Sprintf("/proc/self/fd/%d", fd))
 	if err != nil {
 		return nil, err
 	}
@@ -169,7 +169,7 @@ func (m *Manager) Outgoing(ctx context.Context, id, endpoint string, app *net.Un
 	stopRaw := context.AfterFunc(ctx, func() { raw.Close() })
 	defer stopRaw()
 	remote := tls.Client(raw, cfg)
-	_ = remote.SetDeadline(time.Now().Add(5*time.Second))
+	_ = remote.SetDeadline(time.Now().Add(5 * time.Second))
 	if err := remote.HandshakeContext(hctx); err != nil {
 		return err
 	}

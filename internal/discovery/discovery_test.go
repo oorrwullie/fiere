@@ -78,7 +78,7 @@ func TestStartupRequestAndReply(t *testing.T) {
 	errs := make(chan error, 2)
 	go func() { errs <- Run(ctx, left, right.LocalAddr().(*net.UDPAddr).AddrPort(), a, ia) }()
 	go func() { errs <- Run(ctx, right, left.LocalAddr().(*net.UDPAddr).AddrPort(), b, ib) }()
-	tick := time.NewTicker(10*time.Millisecond)
+	tick := time.NewTicker(10 * time.Millisecond)
 	defer tick.Stop()
 	for len(ia.Snapshot(time.Now())) != 1 || len(ib.Snapshot(time.Now())) != 1 {
 		select {

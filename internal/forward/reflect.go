@@ -22,7 +22,9 @@ const MaxReflections = 128
 // Reconciliation detects any truncated-fingerprint collision and fails closed.
 func PeerDir(p trust.Peer) string {
 	name := strings.TrimLeft(p.Name[:min(len(p.Name), 20)], ".")
-	if name == "" { name = "peer" }
+	if name == "" {
+		name = "peer"
+	}
 	return name + "-" + p.Fingerprint[:16]
 }
 
@@ -100,7 +102,7 @@ type target struct {
 }
 
 type reflected struct {
-	target target
+	target   target
 	listener *net.UnixListener
 }
 
@@ -204,7 +206,7 @@ func Reflect(ctx context.Context, root string, channels *control.Manager, store 
 		}
 	}
 	reconcile()
-	ticker := time.NewTicker(5*time.Second)
+	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 	for {
 		select {

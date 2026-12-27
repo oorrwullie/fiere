@@ -26,7 +26,7 @@ func status(runtime string) (daemon.Status, error) {
 		return result, err
 	}
 	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(5*time.Second))
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
 	err = wire.Read(conn, &result)
 	return result, err
 }
@@ -141,12 +141,14 @@ func run(runtime string, args []string) error {
 	return errors.New("usage: fiere [-runtime-dir directory] peers | pair <peer> | accept <peer> | forget <peer>")
 }
 
+var version = "0.0.0-dev"
+
 func main() {
 	runtime := flag.String("runtime-dir", daemon.DefaultRuntime, "daemon runtime directory")
-	version := flag.Bool("version", false, "print version and exit")
+	printVersion := flag.Bool("version", false, "print version and exit")
 	flag.Parse()
-	if *version {
-		fmt.Println("0.0.0-dev")
+	if *printVersion {
+		fmt.Println(version)
 		return
 	}
 	if err := run(*runtime, flag.Args()); err != nil {

@@ -15,8 +15,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/oorrwullie/fiere/internal/discovery"
 	"github.com/oorrwullie/fiere/internal/control"
+	"github.com/oorrwullie/fiere/internal/discovery"
 	"github.com/oorrwullie/fiere/internal/endpoints"
 	"github.com/oorrwullie/fiere/internal/forward"
 	"github.com/oorrwullie/fiere/internal/identity"
@@ -30,30 +30,30 @@ import (
 const DefaultRuntime = "/run/fiere"
 
 type Config struct {
-	StateDir string
-	RuntimeDir string
-	Name string
-	Listen string
-	Interface string
+	StateDir      string
+	RuntimeDir    string
+	Name          string
+	Listen        string
+	Interface     string
 	DiscoveryPort int
 }
 
 type Entry struct {
-	State string
-	Name string
+	State       string
+	Name        string
 	Fingerprint string
-	Address string
+	Address     string
 }
 
 type Status struct {
-	Local string
+	Local   string
 	Entries []Entry
 }
 
 type Request struct {
-	Action string
+	Action      string
 	Fingerprint string
-	Address string
+	Address     string
 }
 
 type Response struct {
@@ -92,7 +92,7 @@ func Run(ctx context.Context, cfg Config) error {
 		return err
 	}
 	defer status.Close()
-	lc := net.ListenConfig{KeepAliveConfig: net.KeepAliveConfig{Enable: true, Idle: 30*time.Second, Interval: 10*time.Second, Count: 3}}
+	lc := net.ListenConfig{KeepAliveConfig: net.KeepAliveConfig{Enable: true, Idle: 30 * time.Second, Interval: 10 * time.Second, Count: 3}}
 	tcp, err := lc.Listen(ctx, "tcp4", cfg.Listen)
 	if err != nil {
 		return err
@@ -120,7 +120,9 @@ func Run(ctx context.Context, cfg Config) error {
 	wg.Add(3)
 	go func() {
 		defer wg.Done()
-		if err := forward.Reflect(ctx, reflections, channels, store, streams); err != nil && ctx.Err() == nil { errs <- err }
+		if err := forward.Reflect(ctx, reflections, channels, store, streams); err != nil && ctx.Err() == nil {
+			errs <- err
+		}
 	}()
 	go func() {
 		defer wg.Done()
@@ -220,7 +222,9 @@ func Run(ctx context.Context, cfg Config) error {
 		online := channels.Remote()
 		for _, p := range store.Snapshot() {
 			state := "trusted"
-			if _, ok := online[p.Fingerprint]; ok { state = "online" }
+			if _, ok := online[p.Fingerprint]; ok {
+				state = "online"
+			}
 			result.Entries = append(result.Entries, Entry{State: state, Name: p.Name, Fingerprint: p.Fingerprint, Address: p.Address})
 		}
 		_ = wire.Write(conn, result)
