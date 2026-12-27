@@ -88,7 +88,8 @@ func Scan(path string) ([]string, error) {
 			continue
 		}
 		if info.Mode()&os.ModeSocket == 0 || info.Mode().Perm()&0020 == 0 ||
-			info.Sys().(*syscall.Stat_t).Gid != uint32(os.Getegid()) {
+			info.Sys().(*syscall.Stat_t).Gid != uint32(os.Getegid()) ||
+			info.Sys().(*syscall.Stat_t).Nlink != 1 {
 			continue
 		}
 		names = append(names, entry.Name())

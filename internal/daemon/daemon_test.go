@@ -345,3 +345,82 @@ func TestForgottenPendingPairCannotCommit(t *testing.T) {
 		t.Fatalf("cancelled pair retained: %+v, %v", s, err)
 	}
 }
+
+func TestDisconnectedAdminAbandonsPair(t *testing.T) {
+	a, b := config(t, "gary"), config(t, "terry")
+	start(t, a)
+	start(t, b)
+	sa, err := readStatus(a)
+	if err != nil { t.Fatal(err) }
+	sb, err := readStatus(b)
+	if err != nil { t.Fatal(err) }
+	conn, err := net.Dial("unix", filepath.Join(a.RuntimeDir, "control.sock"))
+	if err != nil { t.Fatal(err) }
+	defer conn.Close()
+	if err := wire.Write(conn, Request{Action: "pair", Fingerprint: sb.Local, Address: b.Listen}); err != nil {
+		t.Fatal(err)
+	}
+	wait(t, func() bool {
+		s, err := readStatus(b)
+		return err == nil && has(s, "pending", sa.Local)
+	})
+	conn.Close()
+	wait(t, func() bool {
+		s, err := readStatus(b)
+		return err == nil && !has(s, "pending", sa.Local) && !has(s, "trusted", sa.Local)
+	})
+	if res, err := admin(b, Request{Action: "accept", Fingerprint: sa.Local}); err != nil || res.Error == "" {
+		t.Fatalf("abandoned pairing still accepted: %+v, %v", res, err)
+	}
+}
+
+func TestListenerBudgetRejectsOverflowAndRecovers(t *testing.T) {
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil { t.Fatal(err) }
+	defer l.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	entered := make(chan struct{}, 3)
+	done := make(chan error, 1)
+	go func() {
+		done <- serve(ctx, l, 1, func(_ context.Context, c net.Conn) {
+			entered <- struct{}{}
+			var b [1]byte
+			_, _ = c.Read(b[:])
+		})
+	}()
+	first, err := net.Dial("tcp", l.Addr().String())
+	if err != nil { t.Fatal(err) }
+	defer first.Close()
+	select {
+	case <-entered:
+	case <-time.After(time.Second): t.Fatal("first connection not admitted")
+	}
+	extra, err := net.Dial("tcp", l.Addr().String())
+	if err != nil { t.Fatal(err) }
+	defer extra.Close()
+	_ = extra.SetReadDeadline(time.Now().Add(time.Second))
+	var b [1]byte
+	if _, err := extra.Read(b[:]); err == nil {
+		t.Fatal("overflow connection accepted")
+	} else if ne, ok := err.(net.Error); ok && ne.Timeout() {
+		t.Fatal("overflow connection not closed promptly")
+	}
+	first.Close()
+	// The first handler may still be unwinding when a new dial arrives.
+	deadline := time.Now().Add(time.Second)
+	for {
+		next, err := net.Dial("tcp", l.Addr().String())
+		if err != nil { t.Fatal(err) }
+		select {
+		case <-entered:
+			next.Close()
+			cancel()
+			if err := <-done; err != nil { t.Fatal(err) }
+			return
+		case <-time.After(20*time.Millisecond):
+			next.Close()
+			if time.Now().After(deadline) { t.Fatal("listener capacity did not recover") }
+		}
+	}
+}

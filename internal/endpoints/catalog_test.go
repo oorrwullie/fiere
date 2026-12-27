@@ -2,6 +2,7 @@ package endpoints
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -72,5 +73,42 @@ func TestRealSocketPublicationAndWithdrawal(t *testing.T) {
 	expect(nil)
 	if _, err := os.Lstat(filepath.Join(path, "unsafe.sock")); err != nil {
 		t.Fatal("watcher removed application entry")
+	}
+}
+
+func TestPublicationCapacityFailsClosedAndRecovers(t *testing.T) {
+	root, err := os.MkdirTemp("", "fiere-limit-")
+	if err != nil { t.Fatal(err) }
+	defer os.RemoveAll(root)
+	path, err := Prepare(root)
+	if err != nil { t.Fatal(err) }
+	var sockets []*net.UnixListener
+	defer func() { for _, s := range sockets { s.Close() } }()
+	for i := range MaxEndpoints+1 {
+		name := filepath.Join(path, fmt.Sprintf("s%03d.sock", i))
+		l, err := net.ListenUnix("unix", &net.UnixAddr{Name: name, Net: "unix"})
+		if err != nil { t.Fatal(err) }
+		sockets = append(sockets, l)
+		if err := os.Chmod(name, 0660); err != nil { t.Fatal(err) }
+	}
+	if names, err := Scan(path); err == nil || len(names) != 0 {
+		t.Fatal("partial snapshot published after endpoint capacity exceeded")
+	}
+	sockets[len(sockets)-1].Close()
+	if names, err := Scan(path); err != nil || len(names) != MaxEndpoints {
+		t.Fatalf("catalog did not recover: %d, %v", len(names), err)
+	}
+	for i := range maxEntries {
+		if err := os.WriteFile(filepath.Join(path, fmt.Sprintf("f%03d", i)), nil, 0600); err != nil { t.Fatal(err) }
+	}
+	if names, err := Scan(path); err == nil || len(names) != 0 {
+		t.Fatal("directory entry capacity not enforced")
+	}
+	// Catalog never removes entries, including files that caused exhaustion.
+	for i := range maxEntries {
+		if err := os.Remove(filepath.Join(path, fmt.Sprintf("f%03d", i))); err != nil { t.Fatal(err) }
+	}
+	if names, err := Scan(path); err != nil || len(names) != MaxEndpoints {
+		t.Fatalf("catalog did not recover after directory overflow: %d, %v", len(names), err)
 	}
 }

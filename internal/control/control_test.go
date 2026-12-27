@@ -124,3 +124,66 @@ func TestTrustedControlSnapshotsAndRevocation(t *testing.T) {
 		}
 	}
 }
+
+func TestTrustedSnapshotFloodClosesSession(t *testing.T) {
+	a, sa := machine(t)
+	b, sb := machine(t)
+	if a.Fingerprint > b.Fingerprint {
+		a, b, sa, sb = b, a, sb, sa
+	}
+	if err := sb.Add(trust.Peer{Fingerprint: a.Fingerprint, Name: "gary"}); err != nil {
+		t.Fatal(err)
+	}
+	mb := New(b, 45872, sb, discovery.NewInventory(b.Fingerprint))
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil { t.Fatal(err) }
+	defer l.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		raw, err := l.Accept()
+		if err != nil { done <- err; return }
+		defer raw.Close()
+		conn := tls.Server(raw, transport.Server(b))
+		if err := conn.HandshakeContext(ctx); err != nil { done <- err; return }
+		var msg wire.Message
+		if err := wire.Read(conn, &msg); err != nil { done <- err; return }
+		id, err := transport.Fingerprint(conn.ConnectionState())
+		if err != nil { done <- err; return }
+		done <- mb.Accept(ctx, conn, id, msg.Port)
+	}()
+	cfg, err := transport.Client(a, b.Fingerprint)
+	if err != nil { t.Fatal(err) }
+	raw, err := net.Dial("tcp", l.Addr().String())
+	if err != nil { t.Fatal(err) }
+	defer raw.Close()
+	conn := tls.Client(raw, cfg)
+	_ = conn.SetDeadline(time.Now().Add(2*time.Second))
+	if err := conn.HandshakeContext(ctx); err != nil { t.Fatal(err) }
+	if err := wire.Write(conn, wire.Message{Type: "CONTROL", Port: 45872}); err != nil { t.Fatal(err) }
+	var reply wire.Message
+	if err := wire.Read(conn, &reply); err != nil || reply.Type != "CONTROL_OK" {
+		t.Fatalf("no control acknowledgement: %+v, %v", reply, err)
+	}
+	reply = wire.Message{}
+	if err := wire.Read(conn, &reply); err != nil || reply.Type != "ENDPOINTS" {
+		t.Fatalf("no initial snapshot: %+v, %v", reply, err)
+	}
+	lease, ok := mb.Lease(a.Fingerprint)
+	if !ok { t.Fatal("no online session") }
+	for range maxSnapshotsPerSecond+1 {
+		if err := wire.Write(conn, wire.Message{Type: "ENDPOINTS"}); err != nil { break }
+	}
+	select {
+	case err := <-done:
+		if err == nil || err.Error() != "endpoint snapshot rate exceeded" {
+			t.Fatalf("unexpected flood result: %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("snapshot flood did not terminate session")
+	}
+	if lease.Err() == nil || mb.Online(a.Fingerprint) {
+		t.Fatal("flood-limited session remained online")
+	}
+}

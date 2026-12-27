@@ -190,14 +190,13 @@ func Run(ctx context.Context, cfg Config) error {
 			case "forget":
 				err = manager.Forget(req.Fingerprint)
 				channels.Revoke(req.Fingerprint)
-				streams.Revoke(req.Fingerprint)
 			case "pair":
 				addr, parseErr := netip.ParseAddrPort(req.Address)
 				if parseErr != nil || !addr.Addr().Is4() || addr.Port() == 0 ||
 					addr.Addr().IsUnspecified() || addr.Addr().IsMulticast() {
 					err = errors.New("invalid IPv4 peer address")
 				} else {
-					err = manager.Pair(ctx, req.Fingerprint, addr)
+					err = pairWhileConnected(ctx, conn, manager, req.Fingerprint, addr)
 				}
 			default:
 				err = errors.New("unknown administrative command")
@@ -259,6 +258,24 @@ func Run(ctx context.Context, cfg Config) error {
 	case err := <-errs:
 		return err
 	}
+}
+
+// A local operator disconnect must abandon pending outgoing consent, not
+// leave a pairing running after the initiating command has gone away.
+func pairWhileConnected(ctx context.Context, conn net.Conn, manager *pairing.Manager, fingerprint string, address netip.AddrPort) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		var b [1]byte
+		_, _ = conn.Read(b[:])
+		cancel()
+	}()
+	err := manager.Pair(ctx, fingerprint, address)
+	_ = conn.SetReadDeadline(time.Now())
+	<-done
+	return err
 }
 
 func interfaces(name string) ([]net.Interface, error) {
