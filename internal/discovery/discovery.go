@@ -4,15 +4,15 @@ package discovery
 
 import (
 	"bytes"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/netip"
 	"sort"
-	"strings"
 	"sync"
 	"time"
+
+	"github.com/oorrwullie/fiere/internal/peer"
 )
 
 const (
@@ -32,31 +32,9 @@ type Announcement struct {
 	Request bool `json:"request,omitempty"`
 }
 
-func ValidFingerprint(value string) bool {
-	if len(value) != 64 || value != strings.ToLower(value) {
-		return false
-	}
-	_, err := hex.DecodeString(value)
-	return err == nil
-}
-
-// Names are human-readable labels, not filesystem paths or authority.
-func ValidName(value string) bool {
-	if len(value) == 0 || len(value) > 63 || value == "." || value == ".." {
-		return false
-	}
-	for _, c := range value {
-		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' ||
-			c >= '0' && c <= '9' || c == '-' || c == '_' || c == '.') {
-			return false
-		}
-	}
-	return true
-}
-
 func (a Announcement) validate() error {
-	if a.Version != 1 || !ValidFingerprint(a.Fingerprint) ||
-		!ValidName(a.Name) || a.Port == 0 {
+	if a.Version != 1 || !peer.ValidFingerprint(a.Fingerprint) ||
+		!peer.ValidName(a.Name) || a.Port == 0 {
 		return errors.New("invalid discovery announcement")
 	}
 	return nil
