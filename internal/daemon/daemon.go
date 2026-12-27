@@ -92,14 +92,15 @@ func Run(ctx context.Context, cfg Config) error {
 		return err
 	}
 	defer status.Close()
-	tcp, err := net.Listen("tcp4", cfg.Listen)
+	lc := net.ListenConfig{KeepAliveConfig: net.KeepAliveConfig{Enable: true, Idle: 30*time.Second, Interval: 10*time.Second, Count: 3}}
+	tcp, err := lc.Listen(ctx, "tcp4", cfg.Listen)
 	if err != nil {
 		return err
 	}
 	defer tcp.Close()
 	inventory := discovery.NewInventory(id.Fingerprint)
 	manager := pairing.New(id, cfg.Name, uint16(tcp.Addr().(*net.TCPAddr).Port), store)
-	channels := control.New(id, store, inventory)
+	channels := control.New(id, uint16(tcp.Addr().(*net.TCPAddr).Port), store, inventory)
 	local, err := endpoints.Prepare(cfg.RuntimeDir)
 	if err != nil {
 		return err
@@ -164,8 +165,8 @@ func Run(ctx context.Context, cfg Config) error {
 		case "CONNECT":
 			_ = streams.Incoming(ctx, fingerprint, conn, msg)
 		case "CONTROL":
-			if msg.Name == "" && msg.Port == 0 && msg.Endpoint == "" && len(msg.Endpoints) == 0 {
-				_ = channels.Accept(ctx, conn, fingerprint)
+			if msg.Name == "" && msg.Port != 0 && msg.Endpoint == "" && len(msg.Endpoints) == 0 {
+				_ = channels.Accept(ctx, conn, fingerprint, msg.Port)
 			}
 		}
 	})

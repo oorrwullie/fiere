@@ -126,7 +126,6 @@ func Reflect(ctx context.Context, root string, channels *control.Manager, store 
 		_ = os.Remove(filepath.Dir(path)) // only succeeds when empty
 	}
 	reconcile := func() {
-		streams.CloseOffline()
 		remote := channels.Remote()
 		desired := make(map[string]target)
 		owners := make(map[string]string)

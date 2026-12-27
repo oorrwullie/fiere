@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
+	"time"
 )
 
 const MaxFrame = 64 * 1024
@@ -18,6 +20,27 @@ func Read(r io.Reader, out any) error {
 	if _, err := io.ReadFull(r, header[:]); err != nil {
 		return err
 	}
+	return readPayload(r, header, out)
+}
+
+// ReadIdle permits an idle control channel, but once a frame begins the
+// remainder must arrive within timeout. A partial frame cannot stall it.
+func ReadIdle(conn net.Conn, timeout time.Duration, out any) error {
+	var header [4]byte
+	if _, err := io.ReadFull(conn, header[:1]); err != nil {
+		return err
+	}
+	if err := conn.SetReadDeadline(time.Now().Add(timeout)); err != nil {
+		return err
+	}
+	defer conn.SetReadDeadline(time.Time{})
+	if _, err := io.ReadFull(conn, header[1:]); err != nil {
+		return err
+	}
+	return readPayload(conn, header, out)
+}
+
+func readPayload(r io.Reader, header [4]byte, out any) error {
 	n := binary.BigEndian.Uint32(header[:])
 	if n == 0 || n > MaxFrame {
 		return fmt.Errorf("invalid control frame length: %d", n)

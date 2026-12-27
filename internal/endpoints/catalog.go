@@ -161,6 +161,15 @@ func Watch(ctx context.Context, path string, update func([]string)) error {
 			}
 			return err
 		case <-events:
+			// Coalesce bursts before scanning the group-writable directory.
+			timer := time.NewTimer(100 * time.Millisecond)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				update(nil)
+				return nil
+			case <-timer.C:
+			}
 			reconcile()
 		case <-ticker.C:
 			reconcile()

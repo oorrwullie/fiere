@@ -96,3 +96,10 @@ outstanding.
 Forget also closes active application streams; a lost authenticated control
 channel closes its streams and withdraws its reflections. Reconnection
 rebuilds the snapshot rather than resurrecting interrupted application data.
+Each stream is bound to its exact control-session lifetime; a reconnect cannot
+revive an old stream. Control peers exchange their listening ports over pinned
+TLS; the authenticated connection source provides the IP for new streams.
+Discovery cannot redirect an established session. Linux TCP keepalive uses
+30 seconds idle, 10-second probes and three failed probes. Partial control
+frames must finish within five seconds; snapshots are coalesced at 100 ms and
+peers exceeding 32 snapshots per second are disconnected.

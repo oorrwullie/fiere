@@ -5,8 +5,10 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"net"
 	"strings"
 	"testing"
+	"time"
 )
 
 type message struct {
@@ -56,5 +58,28 @@ func TestTruncatedFrame(t *testing.T) {
 	b.WriteString("{}")
 	if err := Read(&b, new(message)); !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestIdleControlFrameHasBoundedCompletionTime(t *testing.T) {
+	a, b := net.Pipe()
+	defer a.Close()
+	defer b.Close()
+	done := make(chan error, 1)
+	go func() {
+		var message Message
+		done <- ReadIdle(a, 50*time.Millisecond, &message)
+	}()
+	if _, err := b.Write([]byte{0}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		var nerr net.Error
+		if !errors.As(err, &nerr) || !nerr.Timeout() {
+			t.Fatalf("partial control frame did not time out: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("partial frame blocked")
 	}
 }
