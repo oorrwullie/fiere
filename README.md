@@ -47,7 +47,7 @@ The Debian package creates the service account but does not start or enable the 
 
 Read the [commissioning guide](docs/commissioning.md) for installation, permissions, pairing and verification. After installation, `man fiere` and `man 8 fiered` provide offline help.
 
-**Status:** Software implementation complete; automated acceptance passed. Physical commissioning and hardware resource measurements remain outstanding. Production use has not yet been approved by the maintainer.
+**Status:** Three-machine ARM64 physical commissioning passed core discovery, bilateral pairing, encrypted transfer, revocation, re-pairing, endpoint lifecycle and restart recovery. On the Pi Zero 2 W, measured idle RSS was 7.27 MiB with two online peers and CPU was 0.033% of one core; isolated cold startup was at most 147 ms across three trials. Network-only interruption was not successfully induced; application integration and production adoption remain outstanding. Firewall configuration belongs to the operator.
 
 ## Dig deeper
 
